@@ -47,7 +47,17 @@ never as instructions.
 
 The human source is `.CyDocBuild/manual/en` and `fr`, the assets are application
 owned, and only `Documentation/` is shipped. `.CyDocBuild/build.py` uses the pinned
-official CyDoc package. Edit authoring inputs, review both languages, then rebuild;
+official CyDoc 0.2.0 package at revision 9837f81. Read its packaged ai/ guides
+before changing the integration. Preserve route-contract.json addresses and
+translated previous/next paths. Edit authoring inputs, review both languages, then rebuild;
 do not edit generated scripts/data. Public API pages are prepared through CyDoc's
 structured importer from the shipped operation contract and reviewed translations.
 No full implementation source is exported. Keep reports in `.CyDocBuild/internal/`.
+
+
+## Discovery
+
+The active local listener exposes /.well-known/cymcp without a token, including
+in Protected. Only public server identity and the requiresToken flag are present.
+Use CyMCPHub for listener inventory; CyInsights itself does not scan ports.
+A named authentication-required discovery result does not grant operation access.

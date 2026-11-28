@@ -4,7 +4,9 @@ title: load_counters
 description: Load counter samples asynchronously. frameOnly reads plugin per-frame snapshots without the external counter export. Poll get_state.counters.
 section: Reference / Developer API
 parent: api-counters
-order: 100
+previous: operation-list-counters-list-counters
+next: operation-query-counters-query-counters
+order: 101
 kind: api
 symbol: load_counters
 revision: 108e36e44471

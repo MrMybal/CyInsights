@@ -6,6 +6,9 @@ section: Guides
 order: 3
 parent: desktop
 sourceRevision: 1229dff198de
+previous: install-desktop
+next: timeline
+kind: guide
 ---
 
 Utiliser File > Open capture ou Ctrl+O. Plusieurs captures s'ouvrent dans des onglets indépendants. Le menu d'un onglet permet une fenêtre native détachée. Chaque document conserve vue, filtre, sélection et analyse. Fermer un document ne supprime pas sa source.

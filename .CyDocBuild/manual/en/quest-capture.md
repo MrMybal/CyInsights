@@ -5,7 +5,10 @@ description: Native groups and optional hardware stages in one recording.
 section: Guides
 order: 12
 parent: capture
-revision: c5b603f7b6fe
+revision: 0d3842f79e42
+previous: profiles
+next:
+kind: guide
 ---
 
 Unreal native GPU groups and Meta hardware profiling are complementary. GPU Profiling, GPU Metrics and GPU Render Stage Trace are distinct controls; enabling Meta does not add Unreal child scopes to an old .utrace.
@@ -27,5 +30,65 @@ A coarse source stays coarse. Binning, Render, LoadColor/LoadDepthStencil and St
 Complementary components, with separate prerequisites and evidence checks.
 
 ```diagram
-{"type": "flow", "title": "Quest sources and displays", "nodes": [{"id": "n0", "label": "Unreal: native trace", "x": 0, "y": 0}, {"id": "n1", "label": "OVR: local service", "x": 310, "y": 0}, {"id": "n2", "label": "Optional game layer", "x": 0, "y": 100}, {"id": "n3", "label": "Meta GPU sources", "x": 310, "y": 100}, {"id": "n4", "label": "HUD / tile overlay", "x": 0, "y": 200}, {"id": "n5", "label": "PC recording/analysis", "x": 310, "y": 200}], "edges": [{"from": "n0", "to": "n1"}, {"from": "n1", "to": "n2"}, {"from": "n2", "to": "n3"}, {"from": "n3", "to": "n4"}, {"from": "n4", "to": "n5"}]}
+{
+  "type": "flow",
+  "title": "Quest sources and displays",
+  "nodes": [
+    {
+      "id": "n0",
+      "label": "Unreal: native trace",
+      "x": 0,
+      "y": 0
+    },
+    {
+      "id": "n1",
+      "label": "OVR: local service",
+      "x": 310,
+      "y": 140
+    },
+    {
+      "id": "n2",
+      "label": "Optional game layer",
+      "x": 0,
+      "y": 280
+    },
+    {
+      "id": "n3",
+      "label": "Meta GPU sources",
+      "x": 0,
+      "y": 140
+    },
+    {
+      "id": "n4",
+      "label": "HUD / tile overlay",
+      "x": 310,
+      "y": 280
+    },
+    {
+      "id": "n5",
+      "label": "PC recording/analysis",
+      "x": 310,
+      "y": 0
+    }
+  ],
+  "edges": [
+    {
+      "to": "n5",
+      "from": "n0"
+    },
+    {
+      "to": "n1",
+      "from": "n3"
+    },
+    {
+      "to": "n4",
+      "from": "n1"
+    },
+    {
+      "to": "n4",
+      "from": "n2"
+    }
+  ],
+  "description": "The Unreal trace feeds PC analysis. The local service receives Meta GPU data; the optional game layer supplies extra data for supported displays. These paths have separate prerequisites."
+}
 ```

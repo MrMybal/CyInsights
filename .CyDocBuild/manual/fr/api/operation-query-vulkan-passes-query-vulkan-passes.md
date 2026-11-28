@@ -4,7 +4,9 @@ title: query_vulkan_passes
 description: Lire les arguments de dessin des sous-passes Vulkan enregistrées dans un intervalle. Seul l’intervalle GPU parent est disponible ; les coûts des sous-passes, les noms Unreal et les valeurs des tampons indirects restent inconnus. Une nouvelle capture contenant ces événements est nécessaire.
 section: Référence / API développeur
 parent: api-gpu
-order: 100
+previous: operation-query-gpu-query-gpu
+next:
+order: 101
 kind: api
 symbol: query_vulkan_passes
 sourceRevision: 108e36e44471
@@ -14,7 +16,7 @@ Lire les arguments de dessin des sous-passes Vulkan enregistrées dans un interv
 
 ## Contrat d’appel {#call-contract}
 
-Appelez CyInsightsCli invoke OPERATION --pid PID --json JSON, le registre de l’assistant ou MCP natif. Le resultat contient les donnees de l’application. Utilisez job_start/job_result pour les resultats durables ; une action acceptee peut encore etre en cours.
+Appelez CyInsightsCli invoke OPERATION --pid PID --json JSON, le registre de l’assistant ou MCP natif. Le résultat contient les données de l’application. Utilisez job_start/job_result pour les résultats durables ; une action acceptée peut encore être en cours.
 
 Permissions : Lecture seule ; aucune permission supplémentaire pour cette opération.
 
@@ -130,7 +132,7 @@ CyInsightsCli invoke query_vulkan_passes --pid PID --params-file parameters.json
 
 ## Retour {#returns}
 
-`JSON` — Resultat natif structure. Les actions acceptees peuvent encore charger ; consulter get_state/capture_status. job_result fournit les sorties conservees des taches explicites.
+`JSON` — Résultat natif structuré. Les actions acceptées peuvent encore charger ; consultez get_state/capture_status. job_result fournit les sorties conservées des tâches explicites.
 
 ## Références {#references}
 

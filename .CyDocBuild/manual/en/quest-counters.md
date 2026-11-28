@@ -5,7 +5,10 @@ description: Submitted geometry, completeness and XR frame limits.
 section: Guides
 order: 15
 parent: quest-hud
-revision: 3e18daa185b5
+revision: 351949fca9dd
+previous: quest-hud
+next: quest-heatmap
+kind: guide
 ---
 
 Choose the exact Development Vulkan package. Start HUD prepares an unprepared target; Overview also offers Prepare draw counter layer and Start draw counters. Completely close/reopen the target once after setup or layer update. Commercial non-debuggable APKs are not supported external-layer targets.
@@ -25,5 +28,77 @@ Curve updates offers 1/5/10/20 Hz, initially 10. Check measured source cadence. 
 Graph/text flags are independent. Overview alone never requests an in-game graph.
 
 ```diagram
-{"type": "flow", "title": "Choose each destination", "nodes": [{"id": "n0", "label": "Find metric row", "x": 0, "y": 0}, {"id": "n1", "label": "HUD graph: curve", "x": 310, "y": 0}, {"id": "n2", "label": "HUD value: text", "x": 0, "y": 100}, {"id": "n3", "label": "Overview: app only", "x": 310, "y": 100}, {"id": "n4", "label": "Start / Apply HUD", "x": 0, "y": 200}, {"id": "n5", "label": "Check source/display", "x": 310, "y": 200}], "edges": [{"from": "n0", "to": "n1"}, {"from": "n1", "to": "n2"}, {"from": "n2", "to": "n3"}, {"from": "n3", "to": "n4"}, {"from": "n4", "to": "n5"}]}
+{
+  "type": "flow",
+  "title": "Choose each destination",
+  "nodes": [
+    {
+      "id": "n0",
+      "label": "Find metric row",
+      "x": 310,
+      "y": 0
+    },
+    {
+      "id": "n1",
+      "label": "HUD graph: curve",
+      "x": 0,
+      "y": 140
+    },
+    {
+      "id": "n2",
+      "label": "HUD value: text",
+      "x": 310,
+      "y": 140
+    },
+    {
+      "id": "n3",
+      "label": "Overview: app only",
+      "x": 620,
+      "y": 140
+    },
+    {
+      "id": "n4",
+      "label": "Start / Apply HUD",
+      "x": 310,
+      "y": 300
+    },
+    {
+      "id": "n5",
+      "label": "Check source/display",
+      "x": 310,
+      "y": 430
+    }
+  ],
+  "edges": [
+    {
+      "to": "n1",
+      "from": "n0"
+    },
+    {
+      "to": "n2",
+      "from": "n0"
+    },
+    {
+      "to": "n3",
+      "from": "n0"
+    },
+    {
+      "to": "n4",
+      "from": "n1"
+    },
+    {
+      "to": "n4",
+      "from": "n2"
+    },
+    {
+      "to": "n5",
+      "from": "n3"
+    },
+    {
+      "to": "n5",
+      "from": "n4"
+    }
+  ],
+  "description": "Graph, value and Overview are independent choices. Start / Apply HUD applies the in-game choices; Overview displays only in the configuration app."
+}
 ```

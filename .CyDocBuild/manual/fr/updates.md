@@ -2,22 +2,33 @@
 id: updates
 title: Mises à jour, préférences et notices
 description: Versions stables, continuité de signature et données.
-section: Guides
+section: Référence / Aide
 order: 20
 parent: reference
-sourceRevision: fab8f5e9936a
+sourceRevision: ce630a949dd5
+previous: glossary
+next:
+kind: guide
 ---
 
-Utiliser Help > Updates sous Windows ou Updates sur Quest. Recherche automatique au plus quotidienne, désactivable. Seules les nouvelles versions stables sont proposées : brouillons, alpha, bêta et candidates exclus. Télécharger les alpha manuellement.
+Ouvrez **Help > Updates** sous Windows. Chaque installation ou copie portable utilise son moteur CyInstaller dans `_cyinstall/`. Stable reste le canal par défaut ; choisissez Beta explicitement pour les préversions. Les recherches automatiques suivent le calendrier du moteur et peuvent être désactivées.
 
-Windows prépare/vérifie le ZIP complet. Dossier accessible en écriture et exécutables libérés par les autres instances sont nécessaires. L'outil sauvegarde les remplacements et tente un retour arrière en cas d'échec. Les captures peuvent être rouvertes après redémarrage ; une mise à jour normale n'efface pas volontairement réglages/enregistrements.
+La fenêtre présente les notes et Update/Later/Skip. Son ouverture laisse CyInsights utilisable. Une mise à jour acceptée demande la fermeture normale, sauvegarde les chemins des captures et la disposition, puis relance avec `--cy-updated-from`. Une capture ou analyse active empêche la fermeture. Startup/confirm détecte les démarrages échoués et propose le retour arrière. Les erreurs restent visibles.
 
-L’édition portable conserve les transactions de mise à jour et les préférences dans son dossier Data/ adjacent. Une mise à jour depuis le ZIP Windows de compatibilité conserve son marqueur portable et les fichiers Data existants. L’édition installée utilise le stockage de l’utilisateur ; relancer Setup actualise aussi les métadonnées Windows de l’installation et la liste des fichiers du désinstalleur.
+## Mode GitHub {#github-mode}
 
-Quest conserve la variante, vérifie identité/version/arm64, SHA-256 et continuité de signature avant Android. Confirmation/droit d'installation peuvent être requis. Un autre certificat bloque la mise à jour en place. Garder la clé de développement ; désinstaller avec perte de données n'est pas normal. Une couche mise à jour peut exiger de rouvrir le jeu.
+Cette version utilise le dépôt GitHub configuré, HTTPS et SHA-256. Elle ne possède pas de signature d’éditeur Ed25519 et ne revendique pas de signature Windows Authenticode. Les assets de mise à jour doivent être accessibles sans authentification ; aucun jeton GitHub n’est inclus.
 
-Appearance conserve le thème, la densité et la langue de l’interface. Le manuel a son propre choix anglais/français et fonctionne hors ligne. LICENSE et les notices tierces, dont les licences MIT de CyUI et de CyDoc, restent fournies. Elles décrivent les composants inclus ; elles n’évaluent pas juridiquement une autre redistribution.
+## Migrer une copie existante {#migration}
 
-CyInsights et CyInsightOVR utilisent AGPL-3.0-or-later. Le plugin Unreal CyInsights utilise MIT. CyUI et CyDoc utilisent MIT ; leurs notices complètes et les licences des autres composants accompagnent l’application.
+Les versions publiées jusqu’à Alpha 7 utilisent l’ancien updater : lancez le nouveau Setup hors ligne de confiance dans un dossier vide. Les réglages installés restent dans LocalAppData/CyInsights. Sauvegardez le profil avec les deux copies fermées, vérifiez la nouvelle copie, puis retirez éventuellement l’ancienne. La destination gérée par défaut reste inchangée ; choisissez un autre dossier vide si elle est occupée.
 
-Erreurs réseau, quotas et packages stables absents sont signalés. Compilation/signature ne sont pas un verdict antivirus. Voir [Dépannage](doc:troubleshooting).
+La préparation locale Alpha 8 utilise Ed25519. Une installation ayant adopté Ed25519 ou une autorité racine refuse une mise à jour ordinaire vers le mode GitHub. Fermez l’application et sauvegardez le profil. Désinstallez avec l’ancien moteur de confiance en conservant les données, puis lancez le nouveau Setup hors ligne et vérifiez le profil. Une seconde installation du même identifiant est refusée, même dans un autre dossier. Gardez l’ancien package de récupération de confiance. Ne remplacez pas les reçus et n’effacez pas les données silencieusement.
+
+## Mises à jour portables {#portable-updates}
+
+Extrayez le `*-portable.zip` complet, pas le `*-portable-payload.zip` destiné à l’updater. L’outil embarqué gère seulement cette copie, y compris après déplacement du dossier complet. Préférences, lecteurs, historique et journaux restent dans **Data/** adjacent, préservé pendant les mises à jour et retours arrière. Les autres copies et les réglages installés restent distincts.
+
+Pour migrer un ancien ZIP non géré, extrayez la nouvelle archive séparément puis copiez explicitement Data sauvegardé avec les deux copies fermées. Une copie gérée endommagée demande une archive ou réparation de confiance ; ne fabriquez pas les métadonnées du moteur.
+
+CyInsightOVR conserve les mises à jour Android stables avec contrôles SHA-256, variante, version et certificat. Gardez la clé APK existante. CyInsights/CyInsightOVR utilisent AGPL-3.0-or-later ; les notices des composants accompagnent la distribution. Voir [Dépannage](doc:troubleshooting).

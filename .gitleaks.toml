@@ -1,0 +1,26 @@
+title = "CyInsights publication checks"
+[extend]
+useDefault = true
+
+# Reviewed public dependency checksums, not API credentials. Keep the complete
+# line shape and specific inventory paths; other values remain scanned.
+[[allowlists]]
+description = "SHA-256 values in pinned dependency inventories"
+condition = "AND"
+paths = ['''(^|/)(DEPENDENCIES\.lock\.json|ThirdParty/CyGPUInspector/UPSTREAM\.lock\.json|ThirdParty/CyMCPSDK/source-sha256\.json)$''']
+regexTarget = "line"
+regexes = ['''^\s*"[^"]+"\s*:\s*"[a-f0-9]{64}"[,]?\s*$''']
+
+[[allowlists]]
+description = "Dear ImGui public keyboard enumeration expression"
+condition = "AND"
+paths = ['''(^|/)ThirdParty/(CyGPUInspector/ThirdParty|CyUI/third_party)/imgui/imgui\.cpp$''']
+regexTarget = "line"
+regexes = ['''^\s*if \(\(key >= ImGuiKey_0 && key <= ImGuiKey_9\) \|\| \(key >= ImGuiKey_A && key <= ImGuiKey_Z\) \|\| \(key >= ImGuiKey_Keypad0 && key <= ImGuiKey_Keypad9\)\s*$''']
+
+[[rules]]
+id = "cyinstaller-ed25519-private-key"
+description = "CyInstaller private publisher key"
+regex = '''ed25519-secret:([A-Za-z0-9+/]{43}=)'''
+secretGroup = 1
+keywords = ["ed25519-secret:"]

@@ -5,7 +5,10 @@ description: Pan, zoom, synchronized frames and range filtering.
 section: Guides
 order: 4
 parent: desktop
-revision: ecda4e753dd0
+revision: bebaf0e34620
+previous: opening-traces
+next: frames
+kind: guide
 ---
 
 ## Navigate {#navigate}
@@ -37,5 +40,69 @@ Recorded application view: frames, nested scopes and available GPU stages share 
 Schematic controls, not a trace. Both rulers share one time axis.
 
 ```diagram
-{"type": "flow", "title": "Navigation and measurement", "nodes": [{"id": "n0", "label": "Right drag: pan", "x": 0, "y": 0}, {"id": "n1", "label": "Wheel: zoom", "x": 310, "y": 0}, {"id": "n2", "label": "Fine ruler: A to B", "x": 0, "y": 100}, {"id": "n3", "label": "Read duration", "x": 310, "y": 100}, {"id": "n4", "label": "Range filters queries", "x": 0, "y": 200}, {"id": "n5", "label": "F: fit range", "x": 310, "y": 200}], "edges": [{"from": "n0", "to": "n1"}, {"from": "n1", "to": "n2"}, {"from": "n2", "to": "n3"}, {"from": "n3", "to": "n4"}, {"from": "n4", "to": "n5"}]}
+{
+  "type": "flow",
+  "title": "Navigation and measurement",
+  "nodes": [
+    {
+      "id": "n0",
+      "label": "Right drag: pan",
+      "x": 0,
+      "y": 0
+    },
+    {
+      "id": "n1",
+      "label": "Wheel: zoom",
+      "x": 310,
+      "y": 0
+    },
+    {
+      "id": "n2",
+      "label": "Fine ruler: A to B",
+      "x": 0,
+      "y": 140
+    },
+    {
+      "id": "n3",
+      "label": "Read duration",
+      "x": 310,
+      "y": 140
+    },
+    {
+      "id": "n4",
+      "label": "Range filters queries",
+      "x": 310,
+      "y": 280
+    },
+    {
+      "id": "n5",
+      "label": "F: fit range",
+      "x": 0,
+      "y": 280
+    }
+  ],
+  "edges": [
+    {
+      "to": "n1",
+      "from": "n0"
+    },
+    {
+      "to": "n2",
+      "from": "n1"
+    },
+    {
+      "to": "n3",
+      "from": "n2"
+    },
+    {
+      "to": "n4",
+      "from": "n3"
+    },
+    {
+      "to": "n5",
+      "from": "n2"
+    }
+  ],
+  "description": "Pan and zoom the view, then select A–B on the fine ruler. The interval bounds measurements; F fits it without changing recorded data."
+}
 ```

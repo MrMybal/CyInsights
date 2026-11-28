@@ -4,7 +4,9 @@ title: load_activities
 description: Decode recorded network, storage, loading and memory providers in background. Poll get_state.activities; unavailable channels are not recreated.
 section: Reference / Developer API
 parent: api-activities
-order: 100
+previous: operation-query-task-links-query-task-links
+next: operation-list-activity-lanes-list-activity-lanes
+order: 103
 kind: api
 symbol: load_activities
 revision: 108e36e44471

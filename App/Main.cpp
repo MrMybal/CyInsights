@@ -6,6 +6,7 @@
 #include "QuestTileReplay.hpp"
 #include "UiTheme.hpp"
 #include "UpdateView.hpp"
+#include "../Core/CyInstaller.hpp"
 #include "ManualView.hpp"
 
 #include "../Core/AppPaths.hpp"
@@ -28,6 +29,7 @@ IDXGISwapChain *swap = nullptr;
 ID3D11RenderTargetView *target = nullptr;
 ID3D11ShaderResourceView *brand_logo = nullptr;
 UINT width = 0, height = 0;
+bool close_requested=false;
 std::filesystem::path diagnostic;
 void Log(const std::string &line) {
     if (!diagnostic.empty())
@@ -128,6 +130,7 @@ LRESULT WINAPI WindowProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
     }
     if (msg == WM_SYSCOMMAND && (w & 0xfff0) == SC_KEYMENU)
         return 0;
+    if(msg==WM_CLOSE){close_requested=true;return 0;}
     if (msg == WM_DESTROY) {
         PostQuitMessage(0);
         return 0;
@@ -144,6 +147,11 @@ LRESULT WINAPI WindowProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
     wchar_t executable[32768]{};
     GetModuleFileNameW(nullptr,executable,32768);
+    std::filesystem::path update_session;
+    {int count=0;auto args=CommandLineToArgvW(GetCommandLineW(),&count);
+     for(int i=1;i<count;++i)if(std::wstring(args[i])==L"--cy-session"&&i+1<count)update_session=args[++i];
+     LocalFree(args);}
+    cyinsights::BeginUpdateStartup(update_session);
     try {
         auto logs=cyinsights::UserDataDirectory()/L"Logs";
         std::filesystem::create_directories(logs);
@@ -171,6 +179,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
     HWND window = CreateWindowW(wc.lpszClassName, L"CyInsights - Unreal & GPU profiling", WS_OVERLAPPEDWINDOW,
                                 60, 60, 1680, 980, nullptr, nullptr, instance, nullptr);
     ShowWindow(window,SW_MAXIMIZE);UpdateWindow(window);
+    // The startup command runs on a worker before application data is opened.
+    // Pump/paint the native startup window while waiting; never block its thread.
+    while(!cyinsights::UpdateStartupReady()&&!close_requested){
+        MSG msg;while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)){TranslateMessage(&msg);DispatchMessageW(&msg);}
+        MsgWaitForMultipleObjects(0,nullptr,FALSE,16,QS_ALLINPUT);
+    }
+    if(close_requested||cyinsights::UpdateExitRequested()){DestroyWindow(window);UnregisterClassW(wc.lpszClassName,instance);return 0;}
     DXGI_SWAP_CHAIN_DESC desc{};
     desc.BufferCount = 2;
     desc.BufferDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
@@ -251,6 +266,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
             std::wstring argument = args[i];
             if (argument == L"--snapshot" && i + 1 < count)
                 snapshot = args[++i];
+            else if(argument==L"--cy-updated-from"&&i+1<count){Log("Updated from "+std::filesystem::path(args[++i]).u8string());}
+            else if(argument==L"--cy-session"&&i+1<count){
+                auto session=std::filesystem::path(args[++i]);
+                try {for(const auto& path:cyinsights::installer::ReadSession(session))workspace.Open(path);Log("Update session restored");}
+                catch(const std::exception& e){Log(std::string("Cannot restore update session: ")+e.what());}
+            }
             else if(argument==L"--test-exit-file"&&i+1<count)test_exit_file=args[++i];
             else if(argument==L"--updates-view")cyinsights::ShowUpdates();
             else if(argument==L"--manual-view")cyinsights::ShowManual();
@@ -317,6 +338,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
         int frames = 0;
         auto begin = std::chrono::steady_clock::now();
         bool done = false;
+        bool rendered_once=false;
         while (!done) {
             if(!test_exit_file.empty()){std::error_code error;if(std::filesystem::is_regular_file(test_exit_file,error))break;}
             auto& app=workspace.Primary();
@@ -329,6 +351,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
             }
             if (done)
                 break;
+            if(close_requested){
+                close_requested=false;
+                if(workspace.CanUpdate()&&cyinsights::PrepareUpdateClose(workspace.OpenPaths())){
+                    ImGui::SaveIniSettingsToDisk(io.IniFilename);done=true;break;
+                }
+                cyui::notify("Finish analysis and stop active captures before closing or updating.",cyui::Tone::warning);
+            }
             if (width && height) {
                 if (target) {
                     target->Release();
@@ -505,7 +534,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
             workspace.Draw();
             cyinsights::DrawManual();
             const bool updates_visible=cyinsights::UpdatesVisible();
-            cyinsights::DrawUpdates(updates_visible&&workspace.CanUpdate(),updates_visible?workspace.OpenPaths():std::vector<std::filesystem::path>{});
+            cyinsights::DrawUpdates(rendered_once&&workspace.CanUpdate(),updates_visible?workspace.OpenPaths():std::vector<std::filesystem::path>{});
             if(cyinsights::UpdateExitRequested())done=true;
             if(standalone_ai_smoke&&!standalone_ai_complete&&!workspace.Busy()&&frames>20){
                 auto host=std::filesystem::path(executable).parent_path();
@@ -612,6 +641,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
                 ImGui::RenderPlatformWindowsDefault();
             }
             swap->Present(1, 0);
+            rendered_once=true;
         }
         if(!ui_profile.empty()){
             std::ofstream report(ui_profile);report<<"{\"measurement\":\"CPU main viewport frame preparation; Present and detached windows excluded\",";

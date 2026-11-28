@@ -5,7 +5,10 @@ description: Défauts légers et sources de diagnostic optionnelles.
 section: Guides
 order: 18
 parent: capture
-sourceRevision: 367c4bd98bc9
+sourceRevision: 246890906de3
+previous: unreal-plugin
+next: quest-capture
+kind: guide
 ---
 
 Commencer léger puis ajouter les sources utiles. Les défauts gardent scopes CPU/GPU, frames, ancrages et observations légères. Agrégation Stats, mémoire du processus, canaux tâches/réseau/fichiers/chargement/logs/LLM, données Windows détaillées et lectures d'images/textures sont distincts.
@@ -29,5 +32,77 @@ Aucune promesse de surcoût nul ou fixe ne vaut pour tous les jeux. Noter le pro
 Chaque source peut coûter plus ; aucun pourcentage universel n’est affirmé.
 
 ```diagram
-{"type": "flow", "title": "Détailler si nécessaire", "nodes": [{"id": "n0", "label": "Scopes/frames de base", "x": 0, "y": 0}, {"id": "n1", "label": "Activités choisies", "x": 310, "y": 0}, {"id": "n2", "label": "Stages GPU détaillés", "x": 0, "y": 100}, {"id": "n3", "label": "Images optionnelles", "x": 310, "y": 100}, {"id": "n4", "label": "Diagnostic court", "x": 0, "y": 200}, {"id": "n5", "label": "Retester en léger", "x": 310, "y": 200}], "edges": [{"from": "n0", "to": "n1"}, {"from": "n1", "to": "n2"}, {"from": "n2", "to": "n3"}, {"from": "n3", "to": "n4"}, {"from": "n4", "to": "n5"}]}
+{
+  "type": "flow",
+  "title": "Détailler si nécessaire",
+  "nodes": [
+    {
+      "id": "n0",
+      "label": "Scopes/frames de base",
+      "x": 310,
+      "y": 0
+    },
+    {
+      "id": "n1",
+      "label": "Activités choisies",
+      "x": 0,
+      "y": 140
+    },
+    {
+      "id": "n2",
+      "label": "Stages GPU détaillés",
+      "x": 310,
+      "y": 140
+    },
+    {
+      "id": "n3",
+      "label": "Images optionnelles",
+      "x": 620,
+      "y": 140
+    },
+    {
+      "id": "n4",
+      "label": "Diagnostic court",
+      "x": 310,
+      "y": 300
+    },
+    {
+      "id": "n5",
+      "label": "Retester en léger",
+      "x": 310,
+      "y": 430
+    }
+  ],
+  "edges": [
+    {
+      "from": "n0",
+      "to": "n1"
+    },
+    {
+      "from": "n0",
+      "to": "n2"
+    },
+    {
+      "from": "n0",
+      "to": "n3"
+    },
+    {
+      "from": "n1",
+      "to": "n4"
+    },
+    {
+      "from": "n2",
+      "to": "n4"
+    },
+    {
+      "from": "n3",
+      "to": "n4"
+    },
+    {
+      "from": "n4",
+      "to": "n5"
+    }
+  ],
+  "description": "Activités, étapes GPU et images sont des options selon la question, pas des prérequis les unes des autres. Limitez la capture détaillée puis revérifiez avec un profil léger."
+}
 ```

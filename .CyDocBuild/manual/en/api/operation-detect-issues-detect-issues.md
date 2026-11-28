@@ -4,7 +4,9 @@ title: detect_issues
 description: Budget overruns with costs including/excluding recognized waits, probable causes and unavailable GPU. Heuristics are not causal proof.
 section: Reference / Developer API
 parent: api-timing
-order: 100
+previous: operation-histogram-histogram
+next: operation-show-histogram-show-histogram
+order: 106
 kind: api
 symbol: detect_issues
 revision: 108e36e44471

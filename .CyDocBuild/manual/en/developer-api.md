@@ -5,6 +5,9 @@ description: Connect an external client and use the supported operation contract
 section: Reference / Developer API
 order: 50
 revision: 57261f95a005
+previous: welcome
+next: ai
+kind: api
 ---
 
 The 39 business contracts below belong to the native CyMCPSDK registry. The same handlers serve the integrated Assistant, console and external MCP. Source availability always applies. Free permits all exposed operations; Local controlled and Protected also enforce the document's control/capture gates. Read [AI Inspector](doc:ai).

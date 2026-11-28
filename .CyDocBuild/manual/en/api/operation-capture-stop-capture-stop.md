@@ -4,7 +4,9 @@ title: capture_stop
 description: Stop only the recording owned by this application; packaging continues asynchronously.
 section: Reference / Developer API
 parent: api-capture
-order: 100
+previous: operation-capture-status-capture-status
+next:
+order: 104
 kind: api
 symbol: capture_stop
 revision: 108e36e44471

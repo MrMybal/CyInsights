@@ -4,7 +4,9 @@ title: histogram
 description: All native scopes matching exact name, or frame thread costs. Compact quantiles and slowest samples; bins opt-in. Unfinished/absent values remain unavailable.
 section: Reference / Developer API
 parent: api-timing
-order: 100
+previous: operation-hotspots-hotspots
+next: operation-detect-issues-detect-issues
+order: 105
 kind: api
 symbol: histogram
 revision: 108e36e44471

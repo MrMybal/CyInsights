@@ -4,6 +4,8 @@ title: get_state
 description: Compact state, trace generation, availability, current selection and remote capture status.
 section: Reference / Developer API
 parent: api-session
+previous: api-session
+next: operation-open-trace-open-trace
 order: 100
 kind: api
 symbol: get_state

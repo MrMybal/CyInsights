@@ -4,7 +4,9 @@ title: open_comparison
 description: Load capture B for the existing native Compare view. Keeps A open. Persistent read-only source, no SDK job copy; poll get_state.comparison.
 section: Reference / Developer API
 parent: api-timing
-order: 100
+previous: operation-publish-finding-publish-finding
+next: operation-query-comparison-query-comparison
+order: 109
 kind: api
 symbol: open_comparison
 revision: 108e36e44471

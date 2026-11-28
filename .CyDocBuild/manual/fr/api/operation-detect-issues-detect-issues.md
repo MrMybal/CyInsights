@@ -4,7 +4,9 @@ title: detect_issues
 description: Repérer les dépassements de budget avec et sans les attentes reconnues, leurs causes probables et les données GPU absentes. Ces heuristiques ne prouvent pas une causalité.
 section: Référence / API développeur
 parent: api-timing
-order: 100
+previous: operation-histogram-histogram
+next: operation-show-histogram-show-histogram
+order: 106
 kind: api
 symbol: detect_issues
 sourceRevision: 108e36e44471
@@ -14,7 +16,7 @@ Repérer les dépassements de budget avec et sans les attentes reconnues, leurs 
 
 ## Contrat d’appel {#call-contract}
 
-Appelez CyInsightsCli invoke OPERATION --pid PID --json JSON, le registre de l’assistant ou MCP natif. Le resultat contient les donnees de l’application. Utilisez job_start/job_result pour les resultats durables ; une action acceptee peut encore etre en cours.
+Appelez CyInsightsCli invoke OPERATION --pid PID --json JSON, le registre de l’assistant ou MCP natif. Le résultat contient les données de l’application. Utilisez job_start/job_result pour les résultats durables ; une action acceptée peut encore être en cours.
 
 Permissions : Lecture seule ; aucune permission supplémentaire pour cette opération.
 
@@ -123,7 +125,7 @@ CyInsightsCli invoke detect_issues --pid PID --params-file parameters.json
 
 ## Retour {#returns}
 
-`JSON` — Resultat natif structure. Les actions acceptees peuvent encore charger ; consulter get_state/capture_status. job_result fournit les sorties conservees des taches explicites.
+`JSON` — Résultat natif structuré. Les actions acceptées peuvent encore charger ; consultez get_state/capture_status. job_result fournit les sorties conservées des tâches explicites.
 
 ## Références {#references}
 

@@ -4,7 +4,9 @@ title: query_vulkan_passes
 description: Recorded Vulkan subpass draw arguments in a timeline range. Parent GPU interval only; subpass cost, Unreal names and indirect buffer values remain unavailable. Requires a new capture with contents events.
 section: Reference / Developer API
 parent: api-gpu
-order: 100
+previous: operation-query-gpu-query-gpu
+next:
+order: 101
 kind: api
 symbol: query_vulkan_passes
 revision: 108e36e44471

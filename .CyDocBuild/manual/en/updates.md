@@ -2,22 +2,33 @@
 id: updates
 title: Updates, preferences and notices
 description: Stable releases, signing continuity and preserved data.
-section: Guides
+section: Reference / Help
 order: 20
 parent: reference
-revision: fab8f5e9936a
+revision: ce630a949dd5
+previous: glossary
+next:
+kind: guide
 ---
 
-Use Help > Updates on Windows or Updates on Quest. Automatic checks run at most daily and can be disabled. Only newer stable releases are offered: drafts, alpha, beta and release candidates are excluded. Download alpha test packages manually.
+Open **Help > Updates** on Windows. The installed or portable copy uses its own CyInstaller engine in `_cyinstall/`. Stable is the default; choose Beta explicitly for prereleases. Automatic checks follow the engine’s schedule and can be disabled.
 
-Windows verifies/prepares the complete ZIP before installation. The folder must be writable and other instances must release executables. The updater backs up replaced files and attempts rollback on failure. Open capture paths can be reopened after restart; ordinary updates do not deliberately erase preferences/recordings.
+The update window shows notes and Update/Later/Skip. Opening it keeps CyInsights running. An accepted update requests normal closure, saves capture paths and layout, then relaunches with `--cy-updated-from`. Active capture or analysis prevents closure. Startup/confirm detects unsuccessful starts and offers rollback. Errors remain visible.
 
-The portable edition keeps update transactions and preferences in its adjacent Data/ folder. Updating from the compatibility Windows ZIP preserves its portable marker and existing Data files. The installed edition uses per-user storage; rerunning Setup also refreshes Windows installation metadata and its uninstaller file list.
+## GitHub mode {#github-mode}
 
-Quest keeps Standard/Vulkan variant, verifies identity/version/arm64 libraries, SHA-256 and signing continuity before Android installation. Android confirmation/install permission can be required. A different signing certificate blocks an in-place update. Keep your development key; a data-losing uninstall is not a normal update step. A layer update may require a manual game reopen.
+This release uses the configured GitHub repository, HTTPS and SHA-256. It has no Ed25519 publisher signature and does not claim Windows Authenticode signing. Online update assets must be accessible without authentication; no GitHub token is included.
 
-Appearance stores theme, density and UI language. This manual has its own English/French choice and works offline. LICENSE and third-party notices, including CyUI MIT and CyDoc MIT notices, remain in the packages. These notices describe included components; they are not a legal assessment of a different redistribution.
+## Migrate an existing copy {#migration}
 
-CyInsights and CyInsightOVR use AGPL-3.0-or-later. The CyInsights Unreal plugin uses MIT. CyUI and CyDoc use MIT; their full notices and the other component licenses accompany the application.
+Published releases through Alpha 7 use the former updater: run the trusted new offline Setup in a fresh empty folder. Installed settings stay in LocalAppData/CyInsights. Back up the profile with both copies closed, verify the new copy, then optionally remove the old one. The default managed destination is unchanged; choose another empty folder if it is occupied.
 
-Network failures, rate limits and missing stable packages are reported. Signing/build checks are not an antivirus verdict. See [Troubleshooting](doc:troubleshooting).
+The locally prepared Alpha 8 pins Ed25519. Installations that adopted Ed25519 or root trust refuse an ordinary update back to GitHub mode. Close the application and back up the profile. Uninstall through the old trusted engine while keeping user data, then run the new offline Setup and verify the profile. A second installation with the same app ID is refused even in another folder. Retain the old trusted recovery package. Never replace receipts or silently remove data.
+
+## Portable updates {#portable-updates}
+
+Extract the complete `*-portable.zip`, not the updater’s `*-portable-payload.zip`. The bundled updater manages only this copy, including after moving its complete folder. Preferences, readers, history and logs stay in adjacent **Data/**, preserved during update and rollback. Other copies and installed settings remain separate.
+
+To migrate an older unmanaged ZIP, extract the new archive in a separate folder, then explicitly copy backed-up Data with both copies closed. A damaged managed copy needs a trusted archive/repair; do not invent its engine metadata.
+
+CyInsightOVR retains stable-only Android APK updates with SHA-256, variant, version and certificate checks. Keep the existing APK key. CyInsights/CyInsightOVR use AGPL-3.0-or-later; component notices accompany the distribution. See [Troubleshooting](doc:troubleshooting).

@@ -4,7 +4,9 @@ title: load_activities
 description: Décoder en arrière-plan les sources réseau, stockage, chargement et mémoire enregistrées. Suivre get_state.activities ; les canaux absents ne sont pas recréés.
 section: Référence / API développeur
 parent: api-activities
-order: 100
+previous: operation-query-task-links-query-task-links
+next: operation-list-activity-lanes-list-activity-lanes
+order: 103
 kind: api
 symbol: load_activities
 sourceRevision: 108e36e44471
@@ -14,7 +16,7 @@ Décoder en arrière-plan les sources réseau, stockage, chargement et mémoire 
 
 ## Contrat d’appel {#call-contract}
 
-Appelez CyInsightsCli invoke OPERATION --pid PID --json JSON, le registre de l’assistant ou MCP natif. Le resultat contient les donnees de l’application. Utilisez job_start/job_result pour les resultats durables ; une action acceptee peut encore etre en cours.
+Appelez CyInsightsCli invoke OPERATION --pid PID --json JSON, le registre de l’assistant ou MCP natif. Le résultat contient les données de l’application. Utilisez job_start/job_result pour les résultats durables ; une action acceptée peut encore être en cours.
 
 Permissions : `appControl`
 
@@ -100,7 +102,7 @@ CyInsightsCli invoke load_activities --pid PID --params-file parameters.json
 
 ## Retour {#returns}
 
-`JSON` — Resultat natif structure. Les actions acceptees peuvent encore charger ; consulter get_state/capture_status. job_result fournit les sorties conservees des taches explicites.
+`JSON` — Résultat natif structuré. Les actions acceptées peuvent encore charger ; consultez get_state/capture_status. job_result fournit les sorties conservées des tâches explicites.
 
 ## Références {#references}
 

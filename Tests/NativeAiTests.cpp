@@ -17,12 +17,28 @@ std::string Full(cymcp::ResourceRegistry& r,std::string uri,const cymcp::CallCon
     std::string out;for(int i=0;i<10000;++i){auto part=r.read(uri,c);out+=part["contents"][0]["text"].get<std::string>();auto chunk=part.at("_meta").at("com.cymcp/chunk");if(chunk.at("eof").get<bool>())return out;uri=chunk.at("nextUri");}throw std::runtime_error("Unbounded chunks");
 }
 void Wait(cymcp::ChatController& c,const std::function<bool()>& done){auto deadline=cymcp::Clock::now()+15s;while(!done()){c.poll();if(cymcp::Clock::now()>deadline)throw std::runtime_error("Chat timed out: "+c.state().error_message);std::this_thread::sleep_for(5ms);}c.poll();}
+void Discovery(const NativeJson& endpoint){
+    const auto url=endpoint.at("url").get<std::string>();const bool required=endpoint.at("requiresToken");
+    cymcp::HttpRequest request;request.url=url.substr(0,url.size()-4)+"/.well-known/cymcp";request.timeout=3s;
+    auto response=cymcp::HttpClient().perform(request);auto metadata=cymcp::parse_json(response.body);
+    Check(response.status==200,"Advertisement is public in every profile");
+    Check(metadata==NativeJson{{"protocol","mcp"},{"path","/mcp"},{"name","CyInsights"},{"version",cymcp::version},{"requiresToken",required}},"Advertisement contains only the configured public MCP identity");
+    Check(response.headers.at("cache-control")=="no-store","Advertisement is never cached");
+    if(endpoint.contains("token"))Check(response.body.find(endpoint.at("token").get<std::string>())==std::string::npos,"Protected advertisement contains no credential");
+    auto found=cymcp::probe_local_mcp(url,{},3s);
+    Check(found.name=="CyInsights"&&found.version==cymcp::version,"Native discovery identifies the actual server");
+    Check(found.status==(required?cymcp::LocalMcpStatus::authentication_required:cymcp::LocalMcpStatus::active),"Probe distinguishes free and authenticated MCP");
+    if(required)Check(found.advertised,"Protected identity is verified from public metadata");
+    request.headers["Origin"]="https://example.invalid";
+    Check(cymcp::HttpClient().perform(request).status==403,"Public advertisement retains Origin protection");
+}
 }
 int main(int argc,char** argv){try{
     auto catalog=NativeJson::parse(EmbeddedAiCatalog().Write(-1));auto root=std::filesystem::current_path()/"NativeAiTestData"/std::to_string(GetCurrentProcessId());cymcp::private_directory(root);
     if(argc==4&&std::string(argv[1])=="--http-instance"){
         auto pid=uint32_t(std::stoul(argv[2]));auto endpoint=ReadPrivateJson(std::filesystem::u8path(argv[3]));
         auto url=endpoint.at("url").get<std::string>();const bool tokenRequired=endpoint.at("requiresToken");
+        Discovery(endpoint);
         if(tokenRequired){cymcp::McpClient unauthenticated(url);Fails([&]{unauthenticated.connect();});}
         else Check(!endpoint.contains("token"),"Address-only profile does not create a token");
         cymcp::McpClient client(url,endpoint.value("token",std::string()));client.connect();
@@ -30,6 +46,12 @@ int main(int argc,char** argv){try{
         auto read=client.call_tool("cy_tools_call",{{"name","get_state"},{"arguments",NativeJson::object()}});
         Check(!read.value("isError",false),"HTTP MCP reads the actual application");
         auto state=CallNativeInstance(pid,0,"get_state",NativeJson::object());const bool allowed=state["permissions"]["appControl"];
+        cymcp::HttpRequest wrongRoute;wrongRoute.method="POST";wrongRoute.url=url;wrongRoute.headers["Content-Type"]="application/json";
+        if(tokenRequired)wrongRoute.headers["Authorization"]="Bearer "+endpoint.at("token").get<std::string>();
+        wrongRoute.body=NativeJson{{"method","invoke"},{"name","filter_function"},{"arguments",{{"function","WrongRoute"}}}}.dump();
+        auto rejected=cymcp::HttpClient().perform(wrongRoute);
+        Check(rejected.status==400,"MCP route rejects ordinary SDK commands");
+        Check(CallNativeInstance(pid,0,"get_state",NativeJson::object())["exactFunction"]==state["exactFunction"],"Wrong-route SDK commands never change app state");
         auto changed=client.call_tool("cy_tools_call",{{"name","filter_function"},{"arguments",{{"function","HttpProfileTest"}}}});
         Check(changed.value("isError",false)!=allowed,"HTTP mutation follows the selected profile");
         if(allowed)Check(CallNativeInstance(pid,0,"get_state",NativeJson::object())["exactFunction"]=="HttpProfileTest","HTTP mutation changed real UI state");
@@ -93,14 +115,29 @@ int main(int argc,char** argv){try{
         host.UpdateState({{"revision",1}});auto rev=host.changes->sequence();host.UpdateState({{"revision",2}});Check(host.changes->sequence()>rev,"Changes published before TTL");
         host.Start(0);auto publicInfo=host.Connection();Check(!publicInfo.contains("token"),"UI connection metadata excludes bearer token");
         auto endpoint=ReadPrivateJson(root/"host"/("connection-"+std::to_string(GetCurrentProcessId())+".json"));
+        const auto beforeDiscovery=calls.load();Discovery(endpoint);Check(calls.load()==beforeDiscovery,"Discovery never invokes business tools");
         cymcp::McpClient client(endpoint.at("url"),endpoint.value("token",std::string()));client.connect();auto first=client.read_resource("cyinsights://state");client.read_resource("cyinsights://state");Check(client.cache_stats().hits>0,"HTTP resource cache used before TTL");
         client.start_notifications({{"resourcesListChanged",true},{"toolsListChanged",true}});std::this_thread::sleep_for(100ms);host.UpdateState({{"revision",3}});
         auto until=cymcp::Clock::now()+3s;bool fresh=false;do{client.drain_notifications();auto state=client.read_resource("cyinsights://state");fresh=state.dump().find("revision\\\":3")!=std::string::npos;if(!fresh)std::this_thread::sleep_for(10ms);}while(!fresh&&cymcp::Clock::now()<until);
         Check(fresh,"HTTP subscription invalidates state cache before TTL");client.stop_notifications();
         host.SetAccessProfile(cymcp::LocalAccessProfile::protected_access);auto protectedEndpoint=ReadPrivateJson(root/"host"/("connection-"+std::to_string(GetCurrentProcessId())+".json"));
+        Discovery(protectedEndpoint);
         Check(protectedEndpoint["requiresToken"]&&protectedEndpoint.contains("token"),"Profile switch restarts HTTP with token authentication");
         {cymcp::McpClient noToken(protectedEndpoint.at("url"));Fails([&]{noToken.connect();});cymcp::McpClient authenticated(protectedEndpoint.at("url"),protectedEndpoint.at("token"));authenticated.connect();}
         Check(ReadPrivateJson(root/"host"/"options.json")["accessProfile"]=="protected_access","Explicit selected profile is persisted");
+        {
+            // An independently authenticated SDK transport must not accidentally
+            // share its credentials with a Free MCP handler, or vice versa.
+            cymcp::McpServer freeMcp(*host.Tools(),"CyInsights");cymcp::LocalMcpEndpoint independent;
+            independent.name="CyInsights";independent.version=cymcp::version;independent.requires_token=[]{return false;};
+            independent.handler=[&](const auto& p,const auto& c){return freeMcp.handle(p,c);};
+            auto sdkToken=cymcp::random_token();cymcp::LocalHttpServer sdk(sdkToken,[&](const auto&,const auto& c){return host.Invoke("get_state",NativeJson::object(),c);},4,cymcp::provider_message_limit,independent);
+            auto base="http://127.0.0.1:"+std::to_string(sdk.start());Discovery({{"url",base+"/mcp"},{"requiresToken",false},{"token",sdkToken}});
+            cymcp::McpClient freeClient(base+"/mcp");freeClient.connect();Check(!freeClient.call_tool("cy_tools_call",{{"name","get_state"},{"arguments",NativeJson::object()}}).value("isError",false),"Separate Free MCP invokes an exposed operation without SDK credentials");
+            cymcp::HttpRequest command;command.method="POST";command.url=base+"/v1";command.body="{}";command.headers["Content-Type"]="application/json";
+            Check(cymcp::HttpClient().perform(command).status==401,"Free MCP does not unlock a separately authenticated SDK API");
+            command.headers["Authorization"]="Bearer "+sdkToken;Check(cymcp::HttpClient().perform(command).status==200,"The SDK API retains its original token authentication");
+        }
         // Exercise the same remote connector used by the Assistant, including
         // an exact allowlist and a structured tool error over real HTTP MCP.
         auto remoteRegistry=std::make_shared<cymcp::Registry>(cymcp::Policy::allow_all());

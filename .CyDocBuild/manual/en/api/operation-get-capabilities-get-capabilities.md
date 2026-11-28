@@ -4,7 +4,9 @@ title: get_capabilities
 description: Discover native provider loading state, operation permissions and explicit unsupported capabilities before analyzing.
 section: Reference / Developer API
 parent: api-session
-order: 100
+previous: operation-open-trace-open-trace
+next: operation-get-metadata-get-metadata
+order: 102
 kind: api
 symbol: get_capabilities
 revision: 108e36e44471

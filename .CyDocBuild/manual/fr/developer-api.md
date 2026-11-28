@@ -5,6 +5,9 @@ description: Connecter un client externe et utiliser les contrats des opération
 section: Référence / API développeur
 order: 50
 sourceRevision: 57261f95a005
+previous: welcome
+next: ai
+kind: api
 ---
 
 Les 39 contrats metier ci-dessous appartiennent au registre CyMCPSDK natif. Les memes handlers servent l’assistant integre, le terminal et MCP externe. La disponibilité des sources reste obligatoire. Free autorise toutes les opérations exposées ; Local contrôlé et Protégé appliquent aussi les droits de contrôle et de capture du document. Lire [AI Inspector](doc:ai).

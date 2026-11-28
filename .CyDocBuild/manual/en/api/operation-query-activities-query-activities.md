@@ -4,7 +4,9 @@ title: query_activities
 description: Per-lane summaries and optional 128-event pages/time bins. Durations can overlap; gauges are not summed as traffic. Use kind to isolate network, storage, loading or memory.
 section: Reference / Developer API
 parent: api-activities
-order: 100
+previous: operation-list-activity-lanes-list-activity-lanes
+next:
+order: 105
 kind: api
 symbol: query_activities
 revision: 108e36e44471

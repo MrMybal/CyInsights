@@ -4,7 +4,9 @@ title: query_frames
 description: Parcourir les frames avec les coûts GPU, GameThread et RenderThread, avec et sans les attentes reconnues, ainsi que la cause probable du dépassement. Les identifiants et les coûts manquants restent explicites.
 section: Référence / API développeur
 parent: api-timing
-order: 100
+previous: operation-query-comparison-query-comparison
+next: operation-query-scopes-query-scopes
+order: 111
 kind: api
 symbol: query_frames
 sourceRevision: 108e36e44471
@@ -14,7 +16,7 @@ Parcourir les frames avec les coûts GPU, GameThread et RenderThread, avec et sa
 
 ## Contrat d’appel {#call-contract}
 
-Appelez CyInsightsCli invoke OPERATION --pid PID --json JSON, le registre de l’assistant ou MCP natif. Le resultat contient les donnees de l’application. Utilisez job_start/job_result pour les resultats durables ; une action acceptee peut encore etre en cours.
+Appelez CyInsightsCli invoke OPERATION --pid PID --json JSON, le registre de l’assistant ou MCP natif. Le résultat contient les données de l’application. Utilisez job_start/job_result pour les résultats durables ; une action acceptée peut encore être en cours.
 
 Permissions : Lecture seule ; aucune permission supplémentaire pour cette opération.
 
@@ -130,7 +132,7 @@ CyInsightsCli invoke query_frames --pid PID --params-file parameters.json
 
 ## Retour {#returns}
 
-`JSON` — Resultat natif structure. Les actions acceptees peuvent encore charger ; consulter get_state/capture_status. job_result fournit les sorties conservees des taches explicites.
+`JSON` — Résultat natif structuré. Les actions acceptées peuvent encore charger ; consultez get_state/capture_status. job_result fournit les sorties conservées des tâches explicites.
 
 ## Références {#references}
 

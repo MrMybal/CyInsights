@@ -87,7 +87,11 @@ class SiteTests(unittest.TestCase):
             if 'data-download' in attrs:
                 asset = attrs['data-download']
                 tag = overrides.get(asset, current)
-                self.assertEqual(attrs['href'], 'https://github.com/MrMybal/CyInsights/releases/download/' + tag + '/CyInsights-' + tag + '-' + asset)
+                filename='CyInsights-'+tag+'-'+asset
+                if asset in {'Windows-x64-Setup.exe','Windows-x64-Portable.zip'}:
+                    suffix='setup.exe' if asset.endswith('Setup.exe') else 'portable.zip'
+                    filename='CyInsights-'+tag.removeprefix('v')+'-win-x64-'+suffix
+                self.assertEqual(attrs['href'], 'https://github.com/MrMybal/CyInsights/releases/download/' + tag + '/'+filename)
 
     def test_cydoc_byte_identity_and_routes(self):
         manifest = json.loads((ROOT / 'Documentation/DocData/manifest.json').read_text())

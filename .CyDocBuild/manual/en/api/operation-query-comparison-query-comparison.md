@@ -4,7 +4,9 @@ title: query_comparison
 description: Rank B-minus-A timing changes using native full-population totals. Match by name/domain, never assume common IDs or clocks. Each interval has independent seconds.
 section: Reference / Developer API
 parent: api-timing
-order: 100
+previous: operation-open-comparison-open-comparison
+next: operation-query-frames-query-frames
+order: 110
 kind: api
 symbol: query_comparison
 revision: 108e36e44471

@@ -2,19 +2,22 @@
 id: ai
 title: AI Inspector, MCP et SDK
 description: Outils locaux, clients externes, droits et preuves ciblées.
-section: Guides
+section: Référence / API développeur
 order: 0
 parent: developer-api
-sourceRevision: 902403edeac5
+sourceRevision: 012921292eff
+previous: developer-api
+next: api-session
+kind: guide
 ---
 
 AI Inspector permet d’exécuter les outils d’analyse natifs et de consulter les constats. Ouvrez **Tools**, choisissez une opération, vérifiez ses paramètres, puis lancez-la. Préparer le formulaire n’exécute pas l’outil. Les outils natifs ne demandent ni modèle externe, ni Python, ni client MCP.
 
 ## Connexion externe {#external-connection}
 1. Ouvrez **AI Inspector > Connection** et activez le pont local MCP/SDK.
-2. Copiez la configuration dans votre client MCP. CyInsightsCli natif est deja fourni : aucun telechargement d’environnement ni installation Python.
+2. Copiez la configuration dans votre client MCP. CyInsightsCli natif est déjà fourni : aucun téléchargement d’environnement ni installation Python.
 3. Free est le profil par défaut : copiez l’URL HTTP et connectez-vous sans jeton. Toutes les opérations exposées sont autorisées, avec validation des arguments. Local contrôlé, Jeton seul et Protégé restent disponibles.
-4. Recopiez le PID/document apres redemarrage ou changement de document. Ne publiez pas les jetons du fichier de connexion HTTP prive.
+4. Recopiez le PID/document après redémarrage ou changement de document. Ne publiez pas les jetons du fichier de connexion HTTP privé.
 
 ## Profils d’accès locaux {#access-profiles}
 
@@ -32,14 +35,34 @@ vers Free ; les profils déjà choisis sont conservés. Un réglage explicite in
 utilise Protégé sans réécrire le fichier original. La validation et les conditions
 techniques restent actives. Les droits du terminal du fournisseur restent distincts.
 
-## Assistant integre {#integrated-assistant}
-Ouvrez **Assistant > Connexion et options**, detectez les fournisseurs/services locaux, choisissez explicitement un fournisseur et un modele, puis connectez-vous. Le panneau CyMCPSDK affiche le Markdown progressif, les outils et erreurs, permet l’annulation et les pieces jointes compatibles. Utilisez une variable d’environnement ou une cle en memoire. L’historique restaure ne renvoie aucun tour. Aucun poids de modele n’est fourni ; Codex, Ollama, LM Studio, llama.cpp et les API compatibles conservent leur authentification et leurs capacites.
+## Découverte locale {#local-discovery}
 
-Les 39 operations metier et neuf utilitaires de taches/ressources partagent un registre type. Decouverte compacte, stockage temporaire sur disque, TTL/cache, abonnements, mesures sans contenu et fenetre de contexte API se reglent separement. Les reglages de transport/stockage demandent un redemarrage ; reconnectez pour les conversations. L’historique complet reste sauvegarde lorsque la fenetre API est reduite. Les agents natifs gerent leur contexte. Aucun resume automatique n’est appele.
+Lorsque le pont est actif, `GET /.well-known/cymcp` sur son serveur HTTP publie
+uniquement `CyInsights`, la version du serveur MCP `0.7.5`, le protocole `mcp`,
+le chemin `/mcp` et `requiresToken` selon le profil actif. L’annonce est publique,
+même en Protégé, sans identifiants, catalogue d’outils ni données de trace. Elle
+n’est pas mise en cache. Les contrôles Origin/Host et l’authentification des appels
+MCP restent appliqués.
 
-Utilisez job_start/job_status/job_result pour conserver les resultats, job_list avec offset/limit et job_cancel pour annuler. Les references SDK expirent ; les resultats durables restent disponibles jusqu’a suppression explicite. Suivez firstUri/nextUri du manifeste pour lire tout un gros resultat. Une expiration ne rejoue aucune action. job_import copie un ancien rapport JSON avec le controle active ; les anciens environnements et bases sont preserves.
+CyMCPHub analyse les ports locaux et identifie le serveur avec `probe_local_mcp` ;
+CyInsights ne scanne aucun port. Free/Local contrôlé sont actifs, Protégé/Jeton seul
+sont identifiés comme nécessitant une authentification. `/mcp` utilise un handler
+distinct ; `/v1` conserve les droits SDK et l’authentification de son profil.
+Désactiver le pont ferme le serveur. Après un changement de profil, recopiez
+sa nouvelle adresse.
 
-Les serveurs MCP distants optionnels demandent une liste explicite d’outils autorises et une variable de jeton. Aucun n’est contacte par defaut. HTTPS est requis hors boucle locale. La [reference CLI et API native](doc:developer-api) presente les operations publiques.
+Un client Hub compatible avec cette découverte est nécessaire pour identifier
+les serveurs protégés. Mettre ce serveur à jour ne met pas à jour le Hub installé
+séparément.
+
+## Assistant intégré {#integrated-assistant}
+Ouvrez **Assistant > Connexion et options**, détectez les fournisseurs/services locaux, choisissez explicitement un fournisseur et un modèle, puis connectez-vous. Le panneau CyMCPSDK affiche le Markdown progressif, les outils et erreurs, permet l’annulation et les pièces jointes compatibles. Utilisez une variable d’environnement ou une clé en mémoire. L’historique restauré ne renvoie aucun tour. Aucun poids de modèle n’est fourni ; Codex, Ollama, LM Studio, llama.cpp et les API compatibles conservent leur authentification et leurs capacités.
+
+Les 39 opérations métier et neuf utilitaires de tâches/ressources partagent un registre typé. Découverte compacte, stockage temporaire sur disque, TTL/cache, abonnements, mesures sans contenu et fenêtre de contexte API se règlent séparément. Les réglages de transport/stockage demandent un redémarrage ; reconnectez pour les conversations. L’historique complet reste sauvegardé lorsque la fenêtre API est réduite. Les agents natifs gèrent leur contexte. Aucun résumé automatique n’est appelé.
+
+Utilisez job_start/job_status/job_result pour conserver les résultats, job_list avec offset/limit et job_cancel pour annuler. Les références SDK expirent ; les résultats durables restent disponibles jusqu’à suppression explicite. Suivez firstUri/nextUri du manifeste pour lire tout un gros résultat. Une expiration ne rejoue aucune action. job_import copie un ancien rapport JSON avec le contrôle activé ; les anciens environnements et bases sont préservés.
+
+Les serveurs MCP distants optionnels demandent une liste explicite d’outils autorisés et une variable de jeton. Aucun n’est contacté par défaut. HTTPS est requis hors boucle locale. La [référence CLI et API native](doc:developer-api) présente les opérations publiques.
 
 ## Montrer les résultats dans l’interface {#show-evidence}
 
@@ -68,5 +91,69 @@ Un fournisseur peut continuer à charger après l’acceptation d’une demande 
 Les résumés orientent l’étude ; les événements individuels étayent un constat.
 
 ```diagram
-{"type": "flow", "title": "Investigation ciblée", "nodes": [{"id": "n0", "label": "Vérifier sources/unités", "x": 0, "y": 0}, {"id": "n1", "label": "Repérer les frames lentes", "x": 310, "y": 0}, {"id": "n2", "label": "Choisir une courte zone", "x": 0, "y": 100}, {"id": "n3", "label": "Examiner un domaine", "x": 310, "y": 100}, {"id": "n4", "label": "Comparer un bon cas", "x": 0, "y": 200}, {"id": "n5", "label": "Preuves + limites", "x": 310, "y": 200}], "edges": [{"from": "n0", "to": "n1"}, {"from": "n1", "to": "n2"}, {"from": "n2", "to": "n3"}, {"from": "n3", "to": "n4"}, {"from": "n4", "to": "n5"}]}
+{
+  "type": "flow",
+  "title": "Investigation ciblée",
+  "nodes": [
+    {
+      "id": "n0",
+      "label": "Vérifier sources/unités",
+      "x": 0,
+      "y": 0
+    },
+    {
+      "id": "n1",
+      "label": "Repérer les frames lentes",
+      "x": 310,
+      "y": 0
+    },
+    {
+      "id": "n2",
+      "label": "Choisir une courte zone",
+      "x": 310,
+      "y": 140
+    },
+    {
+      "id": "n3",
+      "label": "Examiner un domaine",
+      "x": 0,
+      "y": 140
+    },
+    {
+      "id": "n4",
+      "label": "Comparer un bon cas",
+      "x": 0,
+      "y": 280
+    },
+    {
+      "id": "n5",
+      "label": "Preuves + limites",
+      "x": 310,
+      "y": 280
+    }
+  ],
+  "edges": [
+    {
+      "to": "n1",
+      "from": "n0"
+    },
+    {
+      "to": "n2",
+      "from": "n1"
+    },
+    {
+      "to": "n3",
+      "from": "n2"
+    },
+    {
+      "to": "n4",
+      "from": "n3"
+    },
+    {
+      "to": "n5",
+      "from": "n4"
+    }
+  ],
+  "description": "Suivez les flèches dans l’ordre ; vérifiez les sources et la finalisation avant d’interpréter les données. Ce schéma ne contient aucune mesure de votre capture."
+}
 ```

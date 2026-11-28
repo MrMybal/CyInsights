@@ -4,7 +4,9 @@ title: query_frames
 description: Paged frames with GPU/Game/Render costs including/excluding recognized waits and probable budget cause. Frame IDs and missing costs remain explicit.
 section: Reference / Developer API
 parent: api-timing
-order: 100
+previous: operation-query-comparison-query-comparison
+next: operation-query-scopes-query-scopes
+order: 111
 kind: api
 symbol: query_frames
 revision: 108e36e44471

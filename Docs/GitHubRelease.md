@@ -2,33 +2,24 @@
 
 ## Installation Windows et édition portable
 
-Deux formats Windows sont produits depuis les mêmes exécutables fraîchement
-compilés : `CyInsights-<tag>-Windows-x64-Setup.exe` et
-`CyInsights-<tag>-Windows-x64-Portable.zip`. Le premier installe l’application
-pour l’utilisateur courant, sans élévation, avec raccourcis dans le menu Démarrer
-et désinstallation dans les paramètres Windows. Le raccourci bureau et l’ajout
-à « Ouvrir avec » sont optionnels. Les préférences existantes dans
-`%LOCALAPPDATA%/CyInsights` sont conservées à la désinstallation.
+Le Setup hors ligne `CyInsights-<version>-win-x64-setup.exe` est généré par CyInstaller.
+Il installe dans un dossier vide distinct des anciennes installations NSIS et
+réutilise le profil installé existant sans déplacer les captures. Le ZIP
+`CyInsights-<version>-win-x64-portable.zip` reste autonome, avec son marqueur
+portable et son dossier Data, préservé par son propre moteur de mise à jour.
 
-Le ZIP portable s’extrait entièrement dans un dossier accessible en écriture.
-Conserver `cyinsights-portable.txt` près de l’EXE : les préférences, la disposition
-des fenêtres, les lecteurs natifs, journaux et transactions de mise à jour
-utilisent alors `Data/` dans ce même dossier. La configuration de l’édition
-installée reste indépendante. Les chemins des moteurs Unreal restent propres
-à la machine, et le navigateur/système peut conserver ses propres fichiers temporaires.
-
-`Windows-x64-Update.zip` reste le payload compatible avec les anciens clients de mise
-à jour. Il ne supprime ni le marqueur portable ni le dossier Data. Pour fabriquer
-les deux nouveaux formats, consulter le [guide du packaging Windows](../Tools/WindowsInstaller/README.md).
+Le [guide CyInstaller](../Tools/CyInstaller/README.md) décrit la génération locale,
+le mode GitHub sans clé, les assets et empreintes à publier ensemble, les canaux
+et la transition depuis NSIS/portable. Aucun workflow n'est nécessaire au build
+local. L'ancien Windows-x64-Update.zip et CyInsightsUpdater.exe sont retirés.
 
 ## Contenu du paquet
 
-Le ZIP Windows contient `CyInsightsApp.exe`, `CyInsightsCli.exe`, `CyCaptureTool.exe`,
-`CyInsightsUpdater.exe`, les notices, la documentation, les sources des lecteurs
-natifs et les contrats du registre CyMCPSDK. L’assistant, la CLI et MCP sont natifs ;
-aucun environnement Python ni wheel n’est installé à l’exécution.
-Extraire tout le ZIP avant de lancer l'application. Les
-paramètres et captures existants ne sont pas inclus dans ce paquet.
+L'application inclut CyInsightsApp.exe, CyInsightsCli.exe, CyCaptureTool.exe,
+le lecteur CyDoc hors ligne, les notices, les sources des lecteurs Unreal et les
+contrats IA natifs. Le Setup ajoute lui-même son moteur et ses reçus ; le ZIP
+portable complet les fournit avec des chemins relatifs. Aucun environnement Python n'est nécessaire à
+l'exécution. Les paramètres et captures locaux sont exclus des paquets.
 
 Un Unreal Insights installé séparément est nécessaire pour analyser un `.utrace`.
 Dans **Session > Native analyzer**, coller le dossier racine d'un moteur Unreal
@@ -82,10 +73,11 @@ commit voulu. Le tag doit correspondre à cette version et aux binaires compilé
 ```powershell
 $Version = 'v' + (Get-Content VERSION.json -Raw | ConvertFrom-Json).version
 python Tools/package_release.py --binaries bin/Release `
-  --output build/GitHubRelease --version $Version
+  --output build/GitHubRelease --version $Version `
+  --cyinstaller build/packaging-tools/CyInstaller/cyinstall.exe
 ```
 
-Le script sélectionne les sources suivies par Git et les quatre exécutables de
+Le script sélectionne les sources suivies par Git et les trois exécutables de
 l'application, vérifie les archives et produit `SHA256SUMS.txt`. Il n'inclut ni
 les PDB, traces, paramètres locaux, runtimes virtuels, ni les adaptateurs Unreal
 compilés. Les binaires gardent un nom de PDB relatif à la place du chemin du poste
@@ -93,9 +85,9 @@ de compilation. Le manifest du ZIP indique le commit et les empreintes des fichi
 Les binaires de cette preview ne sont pas signés. La préparation automatique
 ne rend pas l'analyseur indépendant d'une installation Unreal.
 
-Les mises à jour depuis **Help > Updates** sur Windows et **Updates** sur Quest
-acceptent uniquement les versions stables plus récentes. Les releases alpha
-restent marquées comme prereleases et ne sont pas proposées. Voir
+Les mises à jour Windows utilisent Stable par défaut ; Beta propose aussi les
+préversions. Quest conserve la sélection des versions stables. Les releases alpha
+restent marquées comme prereleases. Voir
 [la préparation des paquets et le fonctionnement des mises à jour](Updates.md).
 
 ## GitHub release descriptions

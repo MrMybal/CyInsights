@@ -1,6 +1,6 @@
 # Installed Unreal task decoder
 
-**[Documentation](https://mrmybal.github.io/CyInsights/#/en/tasks)** · [Documentation en français](https://mrmybal.github.io/CyInsights/#/fr/tasks)
+**[Documentation](https://mrmybal.github.io/CyInsights/Documentation.html#/en/tasks)** · [Documentation en français](https://mrmybal.github.io/CyInsights/Documentation.html#/fr/tasks)
 
 This optional adapter reads TaskTrace lifecycle events through the **installed**
 Unreal Insights Core and TraceAnalysis DLLs. Only `NativeTasks.cpp` is compiled.

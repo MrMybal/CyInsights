@@ -4,7 +4,9 @@ title: list_threads
 description: Paged native thread identities and GPU lanes.
 section: Reference / Developer API
 parent: api-timing
-order: 100
+previous: operation-filter-function-filter-function
+next: operation-list-functions-list-functions
+order: 102
 kind: api
 symbol: list_threads
 revision: 108e36e44471

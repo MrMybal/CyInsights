@@ -5,7 +5,10 @@ description: Géométrie soumise, complétude et limites des frames XR.
 section: Guides
 order: 15
 parent: quest-hud
-sourceRevision: 3e18daa185b5
+sourceRevision: 351949fca9dd
+previous: quest-hud
+next: quest-heatmap
+kind: guide
 ---
 
 Choisir le package Development Vulkan exact. Start HUD prépare la cible ; Overview propose aussi Prepare draw counter layer et Start draw counters. Fermer/rouvrir complètement après préparation ou mise à jour de couche. Les APK commerciaux non débogables ne sont pas pris en charge.
@@ -25,5 +28,77 @@ Curve updates propose 1/5/10/20 Hz, 10 initialement. Lire la cadence mesurée. L
 Graphe/texte indépendants. Overview seul ne demande jamais de graphe en jeu.
 
 ```diagram
-{"type": "flow", "title": "Choisir chaque destination", "nodes": [{"id": "n0", "label": "Trouver la métrique", "x": 0, "y": 0}, {"id": "n1", "label": "HUD graph : courbe", "x": 310, "y": 0}, {"id": "n2", "label": "HUD value : texte", "x": 0, "y": 100}, {"id": "n3", "label": "Overview : app seule", "x": 310, "y": 100}, {"id": "n4", "label": "Start / Apply HUD", "x": 0, "y": 200}, {"id": "n5", "label": "Vérifier source/affichage", "x": 310, "y": 200}], "edges": [{"from": "n0", "to": "n1"}, {"from": "n1", "to": "n2"}, {"from": "n2", "to": "n3"}, {"from": "n3", "to": "n4"}, {"from": "n4", "to": "n5"}]}
+{
+  "type": "flow",
+  "title": "Choisir chaque destination",
+  "nodes": [
+    {
+      "id": "n0",
+      "label": "Trouver la métrique",
+      "x": 310,
+      "y": 0
+    },
+    {
+      "id": "n1",
+      "label": "HUD graph : courbe",
+      "x": 0,
+      "y": 140
+    },
+    {
+      "id": "n2",
+      "label": "HUD value : texte",
+      "x": 310,
+      "y": 140
+    },
+    {
+      "id": "n3",
+      "label": "Overview : app seule",
+      "x": 620,
+      "y": 140
+    },
+    {
+      "id": "n4",
+      "label": "Start / Apply HUD",
+      "x": 310,
+      "y": 300
+    },
+    {
+      "id": "n5",
+      "label": "Vérifier source/affichage",
+      "x": 310,
+      "y": 430
+    }
+  ],
+  "edges": [
+    {
+      "to": "n1",
+      "from": "n0"
+    },
+    {
+      "to": "n2",
+      "from": "n0"
+    },
+    {
+      "to": "n3",
+      "from": "n0"
+    },
+    {
+      "to": "n4",
+      "from": "n1"
+    },
+    {
+      "to": "n4",
+      "from": "n2"
+    },
+    {
+      "to": "n5",
+      "from": "n3"
+    },
+    {
+      "to": "n5",
+      "from": "n4"
+    }
+  ],
+  "description": "Les choix courbe, texte et Overview sont indépendants. Start / Apply HUD applique les choix en jeu ; Overview affiche dans la configuration seulement."
+}
 ```

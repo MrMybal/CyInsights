@@ -223,7 +223,7 @@ void Application::AiView(){
         }
         if(ImGui::BeginTabItem(text("Assistant","Assistant"),nullptr,ai_requested_tab_==4?ImGuiTabItemFlags_SetSelected:0)){if(ai_requested_tab_==4)ai_requested_tab_=-1;DrawNativeChat();ImGui::EndTabItem();}
         if(ImGui::BeginTabItem("Options")){
-            ImGui::Checkbox("Francais",&ai_french_);ImGui::TextUnformatted("CyMCPSDK 0.7.1: MIT - https://github.com/MrMybal/CyMCPSDK");ImGui::TextUnformatted("CyInsights: AGPL-3.0-or-later | Dear ImGui: MIT | MCP SDK: MIT");
+            ImGui::Checkbox("Francais",&ai_french_);ImGui::TextUnformatted("CyMCPSDK 0.7.5: MIT - https://github.com/MrMybal/CyMCPSDK");ImGui::TextUnformatted("CyInsights: AGPL-3.0-or-later | Dear ImGui: MIT | MCP SDK: MIT");
             ImGui::TextWrapped("Native providers and tool calling are available in Assistant. No model weights are bundled.");
             if(ImGui::Button(text("Save options","Sauver les options"))){auto p=J::Object();p["schemaVersion"]=1.;p["french"]=ai_french_;p["autoAnalysis"]=ai_auto_;p["targetFps"]=static_cast<double>(ai_fps_);std::ofstream(HostDirectory()/"CyInsights-AI-options.json")<<p.Write(2);}
             ImGui::EndTabItem();

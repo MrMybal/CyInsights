@@ -4,7 +4,9 @@ title: capture_gpu
 description: Request a bounded GPU snapshot during this app-owned remote recording. Requires a connected Windows collector recorder. No GPU payload transfer to the PC archive is implemented; poll capture_status for acceptance/refusal.
 section: Reference / Developer API
 parent: api-capture
-order: 100
+previous: operation-capture-start-capture-start
+next: operation-capture-status-capture-status
+order: 102
 kind: api
 symbol: capture_gpu
 revision: 108e36e44471

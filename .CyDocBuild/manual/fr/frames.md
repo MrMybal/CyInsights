@@ -5,7 +5,10 @@ description: Budgets, travail actif, attentes et couleurs de diagnostic.
 section: Guides
 order: 5
 parent: timeline
-sourceRevision: 2b1627b1042d
+sourceRevision: 3ed1abba20e0
+previous: timeline
+next: functions
+kind: guide
 ---
 
 Frames suit les timings. Choisir le budget : 60 FPS vaut environ 16,67 ms, 72 FPS 13,89 ms, 90 FPS 11,11 ms. La navigation trouve des candidats lents, sans prouver la cause.
@@ -26,5 +29,65 @@ Choisir un intervalle court, examiner le domaine suspect, comparer plusieurs mau
 Pipeline conceptuel. Des barres voisines ne sont pas forcément la même frame exécutée.
 
 ```diagram
-{"type": "flow", "title": "Pipeline et attentes", "nodes": [{"id": "n0", "label": "Frame de jeu N", "x": 0, "y": 0}, {"id": "n1", "label": "Rendu décalé possible", "x": 310, "y": 0}, {"id": "n2", "label": "GPU encore décalé", "x": 0, "y": 100}, {"id": "n3", "label": "Attente ≠ travail", "x": 310, "y": 100}, {"id": "n4", "label": "Vérifier les horloges", "x": 0, "y": 200}, {"id": "n5", "label": "Vérifier la cause", "x": 310, "y": 200}], "edges": [{"from": "n0", "to": "n1"}, {"from": "n1", "to": "n2"}, {"from": "n2", "to": "n3"}, {"from": "n3", "to": "n4"}, {"from": "n4", "to": "n5"}]}
+{
+  "type": "flow",
+  "title": "Pipeline et attentes",
+  "nodes": [
+    {
+      "id": "n0",
+      "label": "Frame de jeu N",
+      "x": 0,
+      "y": 0
+    },
+    {
+      "id": "n1",
+      "label": "Rendu décalé possible",
+      "x": 310,
+      "y": 0
+    },
+    {
+      "id": "n2",
+      "label": "GPU encore décalé",
+      "x": 620,
+      "y": 0
+    },
+    {
+      "id": "n3",
+      "label": "Attente ≠ travail",
+      "x": 0,
+      "y": 160
+    },
+    {
+      "id": "n4",
+      "label": "Vérifier les horloges",
+      "x": 310,
+      "y": 160
+    },
+    {
+      "id": "n5",
+      "label": "Vérifier la cause",
+      "x": 620,
+      "y": 160
+    }
+  ],
+  "edges": [
+    {
+      "to": "n1",
+      "from": "n0"
+    },
+    {
+      "to": "n2",
+      "from": "n1"
+    },
+    {
+      "to": "n4",
+      "from": "n3"
+    },
+    {
+      "to": "n5",
+      "from": "n4"
+    }
+  ],
+  "description": "En haut : étapes de travail qui peuvent se chevaucher sur des frames différentes. En bas : démarche de vérification. Les flèches ne donnent ni durée ni alignement exact des frames."
+}
 ```

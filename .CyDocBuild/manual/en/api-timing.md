@@ -6,6 +6,9 @@ section: Reference / Developer API
 parent: developer-api
 order: 11
 revision: 2ed12c269d95
+previous: api-session
+next: api-counters
+kind: api
 ---
 
 Select intervals, inspect costs and compare recordings.

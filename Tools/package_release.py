@@ -11,7 +11,7 @@ import subprocess
 from pathlib import Path
 from zipfile import ZipFile, ZIP_DEFLATED
 from check_publication import content_issues
-from WindowsInstaller.package import build_installer
+from CyInstaller.package import build_release
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -64,12 +64,13 @@ def main():
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--version', required=True)
     parser.add_argument('--require-signed', action='store_true', help='Reject unsigned, untrusted or untimestamped product binaries')
-    parser.add_argument('--nsis',type=Path,help='Build the Setup EXE with the pinned NSIS compiler')
+    parser.add_argument('--cyinstaller',type=Path,required=True,help='SHA-256-pinned official cyinstall.exe, with its matching UI beside it')
+    parser.add_argument('--previous',type=Path,help='Previous compatible CyInstaller update.json; enforces identity and increasing version')
     args = parser.parse_args()
     if not args.version or any(c not in 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-' for c in args.version):
         raise SystemExit('Invalid version label')
     product_version=json.loads((ROOT/'VERSION.json').read_text(encoding='utf-8'))['version']
-    if re.fullmatch(r'v?\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?',args.version) and args.version.removeprefix('v') != product_version:
+    if not re.fullmatch(r'v?\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?',args.version) or args.version.removeprefix('v') != product_version:
         raise SystemExit('Release tag does not match VERSION.json; rebuild the matching version before packaging')
     binaries = args.binaries.resolve()
     output = args.output.resolve()
@@ -79,7 +80,7 @@ def main():
     tracked = [p for p in git('ls-files', '--cached', '--others', '--exclude-standard', '-z').decode().split('\0') if p and (ROOT/p).is_file()]
     app = {}
     signatures = windows_signatures(binaries, args.require_signed)
-    for name in ('CyInsightsApp.exe', 'CyInsightsCli.exe', 'CyCaptureTool.exe', 'CyInsightsUpdater.exe'):
+    for name in ('CyInsightsApp.exe', 'CyInsightsCli.exe', 'CyCaptureTool.exe'):
         data = (binaries/name).read_bytes()
         matching = [r for r in signatures['files'] if r['path'] == name]
         if len(matching) != 1 or hashlib.sha256(data).hexdigest() != matching[0]['sha256']:
@@ -91,7 +92,6 @@ def main():
         app[name] = data
     app['windows-signatures.json'] = json.dumps(signatures, indent=2).encode()
     app['LICENCES/CyDoc-MIT.txt']=(ROOT/'LICENCES/CyDoc-MIT.txt').read_bytes()
-    app['LICENCES/NSIS.txt']=(ROOT/'LICENCES/NSIS.txt').read_bytes()
     app['Docs/AiIntegration.md']=(ROOT/'Docs/AiIntegration.md').read_bytes()
     # Ship the complete checked CyDoc tree; no build tools or Node runtime.
     help_root=binaries/'Documentation'
@@ -112,9 +112,11 @@ def main():
     app['README.txt'] = (
         'CyInsights '+args.version+' / Windows x64\n'
         'Extract the complete archive and run CyInsightsApp.exe.\n'
-        'The Portable ZIP includes cyinsights-portable.txt: settings, readers, logs and updates use Data/.\n'
-        'The Windows installer uses a per-user location and creates Start menu shortcuts.\n'
-        'Keep CyInsightsUpdater.exe alongside the application. Help > Updates checks stable GitHub releases.\n'
+        'The Portable ZIP includes cyinsights-portable.txt: settings, readers and logs use Data/.\n'
+        'Installed and portable copies update through their own _cyinstall engine. Keep Data/.\n'
+        'GitHub mode uses HTTPS and SHA-256 without an Ed25519 publisher signature.\n'
+        'CyInstaller Setup installs per user into a new empty folder and creates Start menu shortcuts.\n'
+        'Managed installations use Help > Updates and the included CyInstaller engine. Stable is the default.\n'
         'Keep the complete Documentation folder. Open Documentation/Documentation.html for the English/French manual.\n'
         'Register your Unreal engine root folder in Session; no automatic installation scan is performed.\n'
         'On first launch, native readers are built automatically in the background, with\n'
@@ -131,7 +133,7 @@ def main():
     ).encode()
     app['release-manifest.json'] = json.dumps({
         'version': args.version, 'source_commit': git('rev-parse', 'HEAD').decode().strip(),
-        'source_dirty': bool(git('status','--porcelain')), 'distribution': 'windows-update-payload',
+        'source_dirty': bool(git('status','--porcelain')), 'distribution': 'windows-cyinstaller-payload',
         'signed': signatures['signed'], 'signature_report': 'windows-signatures.json',
         'antivirus_verdict': 'not_established_by_signature_or_build_provenance',
         'native_readers': 'automatic local preparation at launch with licensed Unreal and VS C++ tools',
@@ -152,9 +154,9 @@ def main():
     plugins['README.txt'] = b'Unreal plugin sources. Copy Plugins/CyInsights into your project Plugins directory and build with your licensed engine. See Docs/UnrealCompatibility.md and Docs/Licensing.md. No compiled Unreal binaries are included.\n'
     sdk={name:data for name,data in app.items() if name.startswith(('AI/','LICENCES/')) or name in ('LICENSE','THIRD-PARTY-CyGPUInspector.md','CyInsightsCli.exe')}
     sdk['Docs/AiIntegration.md']=(ROOT/'Docs/AiIntegration.md').read_bytes()
-    sdk['README.txt']=b'Native CyInsightsCli with CyMCPSDK 0.7.1. No Python runtime. Use --help, list, describe, invoke and mcp. Headless timing CSV analysis is supported; real UI/capture actions require the application bridge. See Docs/AiIntegration.md. Model services and credentials are user supplied.\n'
+    sdk['README.txt']=b'Native CyInsightsCli with CyMCPSDK 0.7.5. No Python runtime. Use --help, list, describe, invoke and mcp. Headless timing CSV analysis is supported; real UI/capture actions require the application bridge. See Docs/AiIntegration.md. Model services and credentials are user supplied.\n'
     archives = []
-    for label, entries in (('Windows-x64-Update', app), ('Windows-x64-Portable', portable), ('Unreal-Plugins-Source', plugins), ('AI-SDK',sdk)):
+    for label, entries in (('Unreal-Plugins-Source', plugins), ('AI-SDK',sdk)):
         archive = output/('CyInsights-'+args.version+'-'+label+'.zip')
         if archive.exists():
             raise SystemExit('Refusing to replace an existing release archive')
@@ -167,9 +169,7 @@ def main():
             if z.testzip() is not None or set(z.namelist()) != set(entries):
                 raise SystemExit('Release archive verification failed')
         archives.append(archive)
-    if args.nsis:
-        if args.require_signed:raise SystemExit('Installer signing requires a separately configured trusted certificate before --require-signed publication')
-        archives.append(build_installer(app,output,args.version,product_version,args.nsis))
+    archives.extend(build_release(app,output,product_version,args.cyinstaller,portable,args.previous))
     checksums = output/'SHA256SUMS.txt'
     checksums.write_text(''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.name+'\n' for p in archives), encoding='utf-8')
     print(json.dumps({'archives': [dict(name=p.name, bytes=p.stat().st_size) for p in archives]}))

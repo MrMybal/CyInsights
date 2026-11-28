@@ -4,7 +4,9 @@ title: cancel_loading
 description: Cancel a provider load, preserving the original capture. Does not stop recording or undo UI actions; poll get_state.
 section: Reference / Developer API
 parent: api-session
-order: 100
+previous: operation-focus-view-focus-view
+next: operation-get-analysis-guide-get-analysis-guide
+order: 105
 kind: api
 symbol: cancel_loading
 revision: 108e36e44471

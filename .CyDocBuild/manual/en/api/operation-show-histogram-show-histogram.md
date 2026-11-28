@@ -4,7 +4,9 @@ title: show_histogram
 description: Open a function histogram alongside Timing, following the selected interval.
 section: Reference / Developer API
 parent: api-timing
-order: 100
+previous: operation-detect-issues-detect-issues
+next: operation-publish-finding-publish-finding
+order: 107
 kind: api
 symbol: show_histogram
 revision: 108e36e44471

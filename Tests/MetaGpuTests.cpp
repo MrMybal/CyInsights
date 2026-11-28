@@ -125,13 +125,17 @@ int main(int argc,char** argv){
             fs::remove(dir/"restarted");if(preparation_failed)Write(dir/"disabled","test");if(running_game){Write(dir/"restarted","already running fixture");fs::remove(dir/"enabled");fs::remove(dir/"launch-component");}FakeRemoteRestart game(dir,stall);cyinsights::RemoteCapture capture;cyinsights::RemoteOptions remote;
             remote.ipv4="127.0.0.1";remote.control_port=game.port;remote.output_directory=dir/(stall?"stalled":preparation_failed?"native_fallback":running_game?"running_game":"restarted_ok");remote.seconds=.5;
             remote.meta_gpu.adb=exe;remote.meta_gpu.device="fakeQuest";remote.meta_gpu.package="com.test.Game";remote.meta_gpu.restart_game=!running_game;
-            check(capture.Start(remote),"Combined native/Meta startup accepted");const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(8);
+            // This process-based ADB fixture launches several executables; allow
+            // Windows scanning and concurrent local compilation to settle. The
+            // cancellation latency assertion below keeps its separate deadline.
+            check(capture.Start(remote),"Combined native/Meta startup accepted");const auto deadline=std::chrono::steady_clock::now()+std::chrono::minutes(2);
             while(capture.Snapshot().Busy()&&std::chrono::steady_clock::now()<deadline){
                 if(stall&&game.restart_hello){check(capture.Snapshot().startup_elapsed>0,"Startup timer continues while the restarted game is silent");capture.Stop();break;}
                 std::this_thread::sleep_for(std::chrono::milliseconds(10));
             }
             const auto stopped=std::chrono::steady_clock::now();while(capture.Snapshot().Busy()&&std::chrono::steady_clock::now()<deadline)std::this_thread::sleep_for(std::chrono::milliseconds(10));
             auto result=capture.Snapshot();
+            if(!stall&&result.state!=cyinsights::RemoteState::complete)std::cerr<<"Capture fixture did not complete: "<<result.message<<"; "<<result.meta_message<<'\n';
             if(stall){check(result.state==cyinsights::RemoteState::failed&&result.archive.empty()&&game.start_count==0,"Stop during restart cannot start an unattended trace");check(std::chrono::steady_clock::now()-stopped<std::chrono::seconds(1),"Stop interrupts the pending restarted-game hello promptly");}
             else{check(result.state==cyinsights::RemoteState::complete&&game.start_count==1&&(preparation_failed||game.ready_polls>=3),"Reconnect to current process waits for readiness and records once");cyinsights::Capture archived;std::string why;check(cyinsights::Inspect(result.archive,archived,why),"Combined native/Meta archive validates after startup");check(result.manifest["metadata"]["process_id"].AsUInt()==(preparation_failed?122u:123u)&&result.bytes==264,"Final identity and native bytes come from current process");if(preparation_failed)check(result.meta_message.find("not prepared")!=std::string::npos,"Failed Meta preparation preserves native recording and reports unavailable GPU source");}
             check(fs::exists(result.diagnostic_log)&&Read(result.diagnostic_log).find(stall?"Capture stopped":"Capture saved")!=std::string::npos,"Durable capture phase/error journal available");

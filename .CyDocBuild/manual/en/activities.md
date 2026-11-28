@@ -5,7 +5,10 @@ description: Optional native lanes and their capture requirements.
 section: Guides
 order: 9
 parent: timeline
-revision: c24479c87d39
+revision: a0fb81605925
+previous: timeline
+next: comparison
+kind: guide
 ---
 
 Open Network / storage / memory (Activities) and load the provider you need. Activity readers are separate optional adapters. A timing-only trace does not guarantee activity channels. Filter kind/lane and select a short interval.
@@ -25,5 +28,69 @@ Enable sources before recording in [Profiles](doc:profiles). Opening this panel 
 Workflow diagram. Only captured sources can be analyzed.
 
 ```diagram
-{"type": "flow", "title": "From capture to analysis", "nodes": [{"id": "n0", "label": "Choose sources", "x": 0, "y": 0}, {"id": "n1", "label": "Record target", "x": 310, "y": 0}, {"id": "n2", "label": "Stop and finalize", "x": 0, "y": 100}, {"id": "n3", "label": "Open container", "x": 310, "y": 100}, {"id": "n4", "label": "Load providers", "x": 0, "y": 200}, {"id": "n5", "label": "Select and inspect", "x": 310, "y": 200}], "edges": [{"from": "n0", "to": "n1"}, {"from": "n1", "to": "n2"}, {"from": "n2", "to": "n3"}, {"from": "n3", "to": "n4"}, {"from": "n4", "to": "n5"}]}
+{
+  "type": "flow",
+  "title": "From capture to analysis",
+  "nodes": [
+    {
+      "id": "n0",
+      "label": "Choose sources",
+      "x": 0,
+      "y": 0
+    },
+    {
+      "id": "n1",
+      "label": "Record target",
+      "x": 310,
+      "y": 0
+    },
+    {
+      "id": "n2",
+      "label": "Stop and finalize",
+      "x": 310,
+      "y": 140
+    },
+    {
+      "id": "n3",
+      "label": "Open container",
+      "x": 0,
+      "y": 140
+    },
+    {
+      "id": "n4",
+      "label": "Load providers",
+      "x": 0,
+      "y": 280
+    },
+    {
+      "id": "n5",
+      "label": "Select and inspect",
+      "x": 310,
+      "y": 280
+    }
+  ],
+  "edges": [
+    {
+      "to": "n1",
+      "from": "n0"
+    },
+    {
+      "to": "n2",
+      "from": "n1"
+    },
+    {
+      "to": "n3",
+      "from": "n2"
+    },
+    {
+      "to": "n4",
+      "from": "n3"
+    },
+    {
+      "to": "n5",
+      "from": "n4"
+    }
+  ],
+  "description": "Follow the arrows in order; check sources and finalization before interpreting data. This diagram contains no measurements from your recording."
+}
 ```

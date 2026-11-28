@@ -6,6 +6,9 @@ section: Guides
 order: 3
 parent: desktop
 revision: 1229dff198de
+previous: install-desktop
+next: timeline
+kind: guide
 ---
 
 Use File > Open capture or Ctrl+O. Multiple recordings open in independent tabs. The tab context menu can detach a capture to a native window. Each document keeps its own viewport, filter, selection and analysis. Closing a document does not delete its source.

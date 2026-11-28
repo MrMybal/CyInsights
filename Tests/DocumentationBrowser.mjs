@@ -30,18 +30,29 @@ try{
     const desktop=page.locator('details:has(> summary > a[data-page="desktop"])');
     await desktop.locator(':scope > summary').press('ArrowRight');
     assert.ok(await desktop.getAttribute('open')!==null);
+    await desktop.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
     await page.locator('.side-nav a[data-page="install-desktop"]').focus();
     await page.locator('[role=tooltip]:visible').waitFor();
-    assert.ok((await page.locator('[role=tooltip]:visible').innerText()).includes('Windows package'));
+    assert.ok((await page.locator('[role=tooltip]:visible').innerText()).includes('Windows installer'));
     await page.keyboard.press('Escape');
     // Header search opens live results; Ctrl+K uses the same search dialog.
     await page.locator('.header-search input').fill('histogram');
     await page.locator('.search-result').first().waitFor();
     assert.ok((await page.locator('.search-dialog').innerText()).includes('Functions, callers and histograms'));
-    await page.locator('.search-result[href="#/en/functions"]').first().click();
-    await page.waitForURL(/#\/en\/functions$/);
+    await page.locator('.search-result[href^="#/en/functions"]').first().click();
+    await page.waitForURL(/#\/en\/functions(?:\/[^?]+)?$/);
+    await page.waitForFunction(()=>document.querySelector('main h1')?.textContent==='Functions, callers and histograms');
+    await page.locator('main h1').click();
     await page.keyboard.press('Control+k');await page.locator('dialog input[type=search]').fill('query_gpu');
     await page.locator('.search-result').first().waitFor();await page.keyboard.press('Escape');
+    await page.keyboard.press('Control+k');await page.locator('dialog input[type=search]').fill('Read a curve');
+    await page.locator('[data-search-kind]').selectOption('guide');
+    await page.locator('.search-result[href="#/en/counters/read-a-curve"]').click();
+    await page.waitForURL(/\/counters\/read-a-curve$/);
+    await page.waitForFunction(()=>document.querySelector('main h1')?.textContent==='Counters and per-frame statistics');
+    await page.keyboard.press('Control+k');
+    assert.equal(await page.locator('[data-search-kind]').inputValue(),'guide');
+    await page.locator('[data-reset-search-filters]').click();await page.keyboard.press('Escape');
     await open('#/en/timeline/navigate');
     const image=page.locator('[data-cydoc-module=image]').first();
     await image.scrollIntoViewIfNeeded();
@@ -60,6 +71,42 @@ try{
         await page.locator('.theme-picker summary').click();await page.locator('[data-set-theme="'+theme+'"]').click();
         assert.equal(await page.locator('.cydoc-viewer').getAttribute('data-theme'),theme);
     }
+    // 0.2.0 diagrams retain their SVG/IDs and restore keyboard focus on Escape.
+    const diagram=page.locator('article .diagram').first();
+    await diagram.locator('.diagram-description summary').click();
+    assert.ok((await diagram.locator('.diagram-description').innerText()).includes('Déplacez et zoomez'));
+    const svgIds=await diagram.locator('svg [id]').evaluateAll(elements=>elements.map(e=>e.id));
+    await diagram.locator('.diagram-expand').click();
+    await page.locator('.diagram-dialog[open]').waitFor();
+    assert.deepEqual(await page.locator('.diagram-dialog svg [id]').evaluateAll(elements=>elements.map(e=>e.id)),svgIds);
+    assert.equal(await page.evaluate(()=>!!document.fullscreenElement),false);
+    await screenshot('diagram-expanded-fr');await page.keyboard.press('Escape');
+    assert.equal(await page.locator('.diagram-dialog[open]').count(),0);
+    assert.equal(await diagram.locator('.diagram-expand').evaluate(e=>e===document.activeElement),true);
+    await open('#/en/desktop/first-investigation');
+    assert.equal(await page.locator('.step-result').count(),4);
+    await page.locator('.step-troubleshooting summary').first().click();
+    assert.ok(await page.locator('.step-troubleshooting').first().getAttribute('open')!==null);
+    assert.equal(await page.locator('.pagination-next').getAttribute('href'),'#/en/install-desktop');
+    await page.locator('.pagination-next').click();await page.waitForURL(/\/install-desktop$/);
+    await open('#/fr/quest-hud/first-hud');
+    assert.equal(await page.locator('.step-result').count(),3);
+    await screenshot('quest-tutorial-fr');
+    await page.setViewportSize({width:390,height:844});
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+    await screenshot('quest-tutorial-mobile-fr');
+    await page.setViewportSize({width:1440,height:960});
+    // Bookmarks/notes stay local and survive a reload of the same file export.
+    await open('#/en/welcome');await page.locator('[data-bookmark]').click();
+    await page.locator('.personal-notes summary').click();
+    await page.locator('.personal-notes textarea').fill('Offline reader verification note');
+    await page.locator('[data-save-note]').click();
+    await open('#/en/welcome');
+    assert.equal(await page.locator('.personal-notes textarea').inputValue(),'Offline reader verification note');
+    assert.equal(await page.locator('[data-bookmark]').getAttribute('aria-pressed'),'true');
+    await page.locator('[data-personal]').click();await page.locator('.personal-dialog[open]').waitFor();
+    assert.ok((await page.locator('.personal-dialog').innerText()).includes('Offline reader verification note'));
+    await page.keyboard.press('Escape');
     // Long API page: return to its reading position rather than jumping to top.
     await open('#/en/operation-query-gpu-query-gpu');
     await page.mouse.move(1100,750);await page.mouse.wheel(0,950);await page.waitForTimeout(200);
@@ -76,6 +123,15 @@ try{
     await open('#/fr/reference-docs-nativeactivities');
     await page.waitForFunction(()=>document.querySelector('main h1')?.textContent==='Commencer ici');
     await open('#/en/overview');assert.equal(await page.locator('main h1').innerText(),'Start here');
+    await open('#/fr/quest-setup');await open('#/en/quest-hud?preferred=auto');
+    assert.equal(await page.locator('html').getAttribute('lang'),'fr');
+    assert.ok(page.url().endsWith('#/fr/quest-hud'));
+    await open('#/en/functions/histogram?preferred=auto&media=histogram');
+    assert.ok(page.url().endsWith('#/fr/functions/histogram?media=histogram'));
+    await page.reload();await page.locator('main h1').waitFor();
+    assert.equal(await page.locator('html').getAttribute('lang'),'fr');
+    await open('#manual:timeline');
+    assert.ok(page.url().endsWith('#/en/timeline'));
     const touch=await browser.newContext({viewport:{width:840,height:640},deviceScaleFactor:1.5,hasTouch:true});
     await touch.setOffline(true);const t=await touch.newPage();t.on('pageerror',e=>errors.push(String(e)));
     await t.goto(base+'#/fr/functions?media=histogram');await t.locator('.cy-image img').waitFor();
@@ -83,5 +139,5 @@ try{
     assert.ok(await t.locator('.media-expanded').count());await t.screenshot({path:resolve(directory,'touch-dpi-150.png')});await touch.close();
     assert.deepEqual(errors,[]);assert.deepEqual(network,[]);
     await writeFile(resolve(directory,'result.json'),JSON.stringify({fileUrl:base,offline:true,externalRequests:0,pageErrors:0,languages:['en','fr'],sidebarWidth:330,passed:true},null,2));
-    console.log('Real offline CyDoc browser checks passed: tree, search, tooltip, media, locales, scroll, themes, touch and DPI');
+    console.log('Real offline CyDoc browser checks passed: tree, search, tooltip, tutorials, paths, diagrams, local notes, media, locales, scroll, themes, touch and DPI');
 }catch(error){await screenshot('failure');await writeFile(resolve(directory,'failure.json'),JSON.stringify({url:page.url(),errors,network,body:(await page.locator('body').innerText()).slice(0,3000)},null,2));throw error;}finally{await browser.close();}

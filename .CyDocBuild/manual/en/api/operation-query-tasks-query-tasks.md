@@ -4,7 +4,9 @@ title: query_tasks
 description: Page recorded native tasks or explicitly requested CPU scope candidates; no fabricated queue delays.
 section: Reference / Developer API
 parent: api-activities
-order: 100
+previous: operation-load-tasks-load-tasks
+next: operation-query-task-links-query-task-links
+order: 101
 kind: api
 symbol: query_tasks
 revision: 108e36e44471

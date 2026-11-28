@@ -4,7 +4,9 @@ title: query_scopes
 description: Read bounded individual native scopes without exporting millions of events. Stable physical pages, start-in-range selection; unfinished endpoints are null.
 section: Reference / Developer API
 parent: api-timing
-order: 100
+previous: operation-query-frames-query-frames
+next: operation-query-relations-query-relations
+order: 112
 kind: api
 symbol: query_scopes
 revision: 108e36e44471

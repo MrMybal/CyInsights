@@ -3,6 +3,7 @@
     <td width="300" align="left" valign="top">
       <a href="https://mrmybal.github.io/CyInsights/">Website</a><br>
       <a href="https://mrmybal.github.io/CyInsights/Documentation.html#/en/welcome">Manual</a><br>
+      <a href="https://github.com/MrMybal/CyInsights/releases/download/v0.2.2-alpha.9/CyInsights-v0.2.2-alpha.9-Documentation.zip">Offline manual (EN/FR)</a><br>
       <a href="https://github.com/MrMybal/CyInsights">GitHub</a><br><br>
       <sub>README</sub><br>
       <a href="README.md">English</a> · <a href="README.fr.md">Français</a>
@@ -12,8 +13,8 @@
     </td>
     <td width="300" align="right" valign="top">
       <p><sub>Application license</sub><br><a href="LICENSE"><strong>AGPL-3.0-or-later</strong></a></p>
-      <p><sub>Version</sub><br><a href="Docs/Release-0.2.2-alpha.7.md"><strong>0.2.2-alpha.7</strong></a><br><strong>ALPHA</strong></p>
-      <p><a href="https://github.com/MrMybal/CyInsights/releases/tag/v0.2.2-alpha.7"><strong>Download</strong></a><br><sub>Windows x64 · Quest arm64</sub></p>
+      <p><sub>Version</sub><br><a href="Docs/Release-0.2.2-alpha.9.md"><strong>0.2.2-alpha.9</strong></a><br><strong>ALPHA</strong></p>
+      <p><a href="https://github.com/MrMybal/CyInsights/releases/tag/v0.2.2-alpha.9"><strong>Download</strong></a><br><sub>Windows x64 · Quest arm64</sub></p>
     </td>
   </tr>
 </table>
@@ -25,10 +26,10 @@ CPU/GPU traces, frame statistics and recorded network, storage and memory activi
 on one timeline. The standalone **CyInsightOVR** Quest app adds on-headset GPU
 metrics and optional development-game profiling.
 
-> **ALPHA · 0.2.2-alpha.7**
+> **ALPHA · 0.2.2-alpha.9**
 >
 > An experimental release for testing and feedback; some providers and hardware
-> paths remain incomplete. Read the [version notes and documented limitations](Docs/Release-0.2.2-alpha.7.md).
+> paths remain incomplete. Read the [version notes and documented limitations](Docs/Release-0.2.2-alpha.9.md).
 
 [![CyInsights CPU/GPU timeline with synchronized frames and recorded Quest GPU stages](Docs/Images/cyinsights-timeline.png)](Docs/Images/cyinsights-timeline.png)
 
@@ -71,11 +72,14 @@ Custom Vulkan overlays do not work universally on unmodified commercial games.
   analysis method, an integrated native assistant, CLI and MCP with 48 shared operations
   (39 business operations and nine job/resource utilities).
   Free is the default local profile; controlled and token-protected profiles remain available.
-- **Illustrated offline manual:** English and French, search, screenshots,
-  diagrams and public API references. Use **Help > User manual** / **F1** on
-  Windows or **Help** in CyInsightOVR. The same CyDoc reader is available online.
-- **Stable-release updates:** Windows and Quest check GitHub for newer stable
-  releases. Alpha builds are installed manually.
+- **Illustrated offline manual:** CyDoc 0.2.0 with complete English/French guides,
+  section search, learning paths, expandable diagrams, screenshots and public API
+  references. Use **Help > User manual** / **F1** on Windows or **Help** in
+  CyInsightOVR. Start with the [first investigation](https://mrmybal.github.io/CyInsights/Documentation.html#/en/desktop/first-investigation)
+  or [first recording](https://mrmybal.github.io/CyInsights/Documentation.html#/en/capture/first-recording).
+- **Managed Windows updates:** CyInstaller provides GitHub/HTTPS/SHA-256 releases, its native
+  update window and rollback. Stable is the default; Beta is explicit. Quest
+  retains stable-only APK updates. [Installation and migration](Tools/CyInstaller/README.md).
 
 ---
 
@@ -83,8 +87,8 @@ Custom Vulkan overlays do not work universally on unmodified commercial games.
 
 ### Windows desktop
 
-1. Choose the [Windows installer (.exe)](https://github.com/MrMybal/CyInsights/releases/download/v0.2.2-alpha.7/CyInsights-v0.2.2-alpha.7-Windows-x64-Setup.exe)
-   or the [portable edition (.zip)](https://github.com/MrMybal/CyInsights/releases/download/v0.2.2-alpha.7/CyInsights-v0.2.2-alpha.7-Windows-x64-Portable.zip).
+1. Choose the [Windows installer (.exe)](https://github.com/MrMybal/CyInsights/releases/download/v0.2.2-alpha.9/CyInsights-0.2.2-alpha.9-win-x64-setup.exe)
+   or the [portable edition (.zip)](https://github.com/MrMybal/CyInsights/releases/download/v0.2.2-alpha.9/CyInsights-0.2.2-alpha.9-win-x64-portable.zip).
 2. Run Setup for a per-user installation with Start menu shortcuts, or extract
    the **whole portable archive** and start `CyInsightsApp.exe`. The portable
    edition keeps its settings, layout, logs and caches in its adjacent `Data/`
@@ -99,7 +103,7 @@ not Unreal. The CSV timing bridge remains available if native preparation cannot
 finish. No Unreal binaries are bundled. See the
 [first-launch and packaging guide](Docs/GitHubRelease.md).
 
-The [Windows editions checksums](https://github.com/MrMybal/CyInsights/releases/download/v0.2.2-alpha.7/SHA256SUMS.txt)
+The [Windows editions checksums](https://github.com/MrMybal/CyInsights/releases/download/v0.2.2-alpha.9/SHA256SUMS.txt)
 cover all release packages. Their exact source commit is recorded in the release
 manifest.
 
@@ -109,13 +113,13 @@ package is provided.
 ### Quest: CyInsightOVR
 
 1. Install **one** Android arm64 APK:
-   [Standard](https://github.com/MrMybal/CyInsights/releases/download/v0.2.2-alpha.5/CyInsights-v0.2.2-alpha.5-Quest-Standard-arm64.apk)
-   or [Vulkan — experimental heatmap and draw counters](https://github.com/MrMybal/CyInsights/releases/download/v0.2.2-alpha.5/CyInsights-v0.2.2-alpha.5-Quest-Vulkan-arm64.apk).
+   [Standard](https://github.com/MrMybal/CyInsights/releases/download/v0.2.2-alpha.9/CyInsights-v0.2.2-alpha.9-Quest-Standard-arm64.apk)
+   or [Vulkan — experimental heatmap and draw counters](https://github.com/MrMybal/CyInsights/releases/download/v0.2.2-alpha.9/CyInsights-v0.2.2-alpha.9-Quest-Vulkan-arm64.apk).
 2. Open **CyInsightOVR** from the Quest app library / **Unknown Sources**.
    Its GPU service starts from the app, including after a headset reboot.
 3. Configure metrics and **Display & HUD**. Meta HUD controls and external Vulkan
    layers need a one-time developer authorization; the
-   [complete Quest bundle](https://github.com/MrMybal/CyInsights/releases/download/v0.2.2-alpha.5/CyInsights-v0.2.2-alpha.5-Quest-arm64.zip)
+   [complete Quest bundle](https://github.com/MrMybal/CyInsights/releases/download/v0.2.2-alpha.9/CyInsights-v0.2.2-alpha.9-Quest-arm64.zip)
    includes the optional installer and instructions.
 
 Ordinary system-counter use does not need Unreal or a running PC helper.
@@ -126,15 +130,15 @@ explains authorization, target reopening and firmware limits.
 
 ### Optional Unreal plugin and AI SDK
 
-- [Unreal plugin sources](https://github.com/MrMybal/CyInsights/releases/download/v0.2.2-alpha.7/CyInsights-v0.2.2-alpha.7-Unreal-Plugins-Source.zip):
+- [Unreal plugin sources](https://github.com/MrMybal/CyInsights/releases/download/v0.2.2-alpha.9/CyInsights-v0.2.2-alpha.9-Unreal-Plugins-Source.zip):
   copy `Plugins/CyInsights` into your project's `Plugins` directory and compile
   with your licensed engine. Sources target **UE 4.27 and 5.0–5.8**; consult the
   [compatibility matrix](Docs/UnrealCompatibility.md) for actual validation.
   Editor, Debug, DebugGame and Development clients are supported configurations;
   Shipping, Test and Server are excluded. Configure **Project Settings > Plugins > CyInsights**.
-- **Native assistant, CLI and MCP:** CyMCPSDK 0.7.1 is compiled into the app. Open **AI Inspector > Assistant** for providers/local models or **Connection** for external MCP. CyInsightsCli ships with the app; no Python runtime installation is needed. The same 39 business operations and nine job/resource utilities share native permissions. See the [native integration guide](Docs/AiIntegration.md).
+- **Native assistant, CLI and MCP:** CyMCPSDK 0.7.5 is compiled into the app. Open **AI Inspector > Assistant** for providers/local models or **Connection** for external MCP. CyInsightsCli ships with the app; no Python runtime installation is needed. The same 39 business operations and nine job/resource utilities share native permissions. See the [native integration guide](Docs/AiIntegration.md).
 
-Use the [versioned alpha release](https://github.com/MrMybal/CyInsights/releases/tag/v0.2.2-alpha.7)
+Use the [versioned alpha release](https://github.com/MrMybal/CyInsights/releases/tag/v0.2.2-alpha.9)
 for downloads and checksums. Alpha builds are listed on the
 [complete Releases page](https://github.com/MrMybal/CyInsights/releases).
 
@@ -174,14 +178,18 @@ permissions, headless timing CSV analysis, durable jobs and transport settings.
 
 Use Windows x64, Visual Studio 2022 with the C++ desktop workload, CMake 3.24+,
 Ninja, Python 3.11+ and Node.js 22+ with npm. The native application uses C++20.
-Dependencies are pinned in the repository; no separate CyGPUInspector checkout
-is needed.
+Application/SDK sources are pinned in the repository; no separate CyGPUInspector
+checkout is needed. HTTP requires libcurl development files with TLS. On Windows,
+use static libcurl built with MSVC /MT and Schannel (8.23.0 tested), then set
+`CURL_ROOT` to its installation prefix before configuring. The delivered app
+contains the static HTTP dependency.
 
 ```powershell
 git clone https://github.com/MrMybal/CyInsights.git
 cd CyInsights
 python Tools/prepare_dependencies.py
 npm --prefix .CyDocBuild ci --omit=peer --ignore-scripts
+$env:CURL_ROOT = "C:/Dev/libcurl-static"
 ./build.cmd Release
 ```
 
@@ -239,14 +247,15 @@ license or Epic's terms. See the [licensing scope](Docs/Licensing.md).
 | --- | --- | --- |
 | [Dear ImGui](https://github.com/ocornut/imgui) | [MIT and embedded notices](LICENCES/DearImGui/LICENSE.txt) | Native desktop and Quest interface; pinned 1.93 WIP snapshot. |
 | [CyUI 1.2.0](https://github.com/MrMybal/CyUI) | [MIT — included text](LICENCES/CyUI-MIT.txt) · [pinned upstream license](https://github.com/MrMybal/CyUI/blob/ff023e646c6a3038b3dfbfd53f6d2b4a2f5955e3/LICENSE) | Selected native UI modules; upstream source access may require permission. |
-| [CyDoc 0.1.0](https://github.com/MrMybal/CyDoc) | [MIT](LICENCES/CyDoc-MIT.txt) | Offline HTML reader and build-time compiler; only the image media module is included. |
+| [CyDoc 0.2.0](https://github.com/MrMybal/CyDoc/tree/9837f815cdaa67e3206f68e15d04f4700f040dbf) | [MIT](LICENCES/CyDoc-MIT.txt) | Offline HTML reader and build-time compiler; only the image media module is included. |
 | [CyGPUInspector components](https://github.com/MrMybal/CyGPUInspector) | [Analysis: AGPL-3.0-or-later](ThirdParty/CyGPUInspector/LICENSE) · [Core: MIT](ThirdParty/CyGPUInspector/CyGPUInspectorCore/LICENSE) | Vendored analysis/session and shared IPC/format code; no separate application required. |
 | [ReShade SDK](https://github.com/crosire/reshade) | [BSD-3-Clause](LICENCES/ReShade-SDK/LICENSE.md) · [overlay ImGui: MIT](LICENCES/DearImGui-ReShade/LICENSE.txt) | Headers for the optional Windows collector. The external runtime DLL is not included; its [separate notices](LICENCES/ReShade/LICENSE-ReShade.txt) apply. |
-| [CyMCPSDK 0.7.1](https://github.com/MrMybal/CyMCPSDK) | [MIT](LICENCES/CyMCPSDK-MIT.txt) · [notices](LICENCES/CyMCPSDK-ThirdParty.md) | Native assistant, shared typed registry, CLI and MCP. |
+| [CyMCPSDK 0.7.5](https://github.com/MrMybal/CyMCPSDK) | [MIT](LICENCES/CyMCPSDK-MIT.txt) · [notices](LICENCES/CyMCPSDK-ThirdParty.md) | Native assistant, shared typed registry, CLI and MCP. |
+| [libcurl](https://curl.se/libcurl/) | [curl license](LICENCES/libcurl/COPYING) | HTTP(S) transport; Windows build uses static libcurl and system Schannel TLS. |
 | [CPython](https://github.com/python/cpython) | [PSF and component terms](LICENCES/Python-Build.txt) | External build/documentation interpreter; no Python runtime in the application. |
 | [OpenXR](https://github.com/KhronosGroup/OpenXR-SDK) | [Apache-2.0](LICENCES/OpenXR.txt) | Quest/native integration prerequisite; engine/SDK headers are supplied separately. |
 | [Unreal Engine](https://www.unrealengine.com/) | [Epic terms and integration scope](Docs/Licensing.md#unreal-engine) | External licensed plugin/native-reader prerequisite; no Epic source, libraries or binaries are bundled. |
-| [NSIS 3.12](https://nsis.sourceforge.io/) | [zlib/libpng and component notices](LICENCES/NSIS.txt) | Build-only installer compiler; generated installer/uninstaller use zlib compression. |
+| [CyInstaller 0.1.0](https://github.com/MrMybal/CyInstaller) | [MIT](LICENCES/CyInstaller-MIT.txt) | Windows Setup, GitHub/HTTPS/SHA-256 verification, native updates and rollback. |
 
 The manual's compiler uses marked, PrismJS and esbuild at build time, with their
 notices retained in the exported documentation. Build tools and platform SDKs
@@ -258,6 +267,9 @@ with distributions. No affiliation with Epic, Meta or ReShade is implied.
 ## References and links
 
 - [English manual](https://mrmybal.github.io/CyInsights/Documentation.html#/en/welcome) · [Manuel en français](https://mrmybal.github.io/CyInsights/Documentation.html#/fr/welcome).
+- [Troubleshooting](https://mrmybal.github.io/CyInsights/Documentation.html#/en/troubleshooting). Offline: open `Documentation/Documentation.html` with its complete `DocData/` folder; assistant guidance stays in the separate `Documentation/DocAI.md`.
 - [Product website](https://mrmybal.github.io/CyInsights/) · [Présentation en français](https://mrmybal.github.io/CyInsights/?lang=fr).
 - [Source repository](https://github.com/MrMybal/CyInsights) · [Releases](https://github.com/MrMybal/CyInsights/releases) · [Issue tracker](https://github.com/MrMybal/CyInsights/issues).
 - [Quest app](Quest/CyInsightOVR/README.md) · [Unreal plugin](Plugins/CyInsights/README.md) · [MCP/SDK](AI/README.md).
+
+Windows installed and portable copies use their own `_cyinstall` updater. GitHub mode has no Ed25519 publisher signature. [Migration and preserved data](Docs/Updates.md).

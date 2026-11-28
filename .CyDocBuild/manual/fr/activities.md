@@ -5,7 +5,10 @@ description: Pistes natives optionnelles et prérequis de capture.
 section: Guides
 order: 9
 parent: timeline
-sourceRevision: c24479c87d39
+sourceRevision: a0fb81605925
+previous: timeline
+next: comparison
+kind: guide
 ---
 
 Ouvrir Network / storage / memory (Activities) et charger le fournisseur utile. Les lecteurs d'activités sont des adaptateurs optionnels distincts. Une trace de timings ne garantit pas ces canaux. Filtrer nature/piste et choisir un court intervalle.
@@ -25,5 +28,69 @@ Activer les sources avant enregistrement dans [Profils](doc:profiles). Ouvrir le
 Schéma de parcours. Seules les sources enregistrées sont analysables.
 
 ```diagram
-{"type": "flow", "title": "De la capture à l’analyse", "nodes": [{"id": "n0", "label": "Choisir les sources", "x": 0, "y": 0}, {"id": "n1", "label": "Enregistrer la cible", "x": 310, "y": 0}, {"id": "n2", "label": "Arrêter et finaliser", "x": 0, "y": 100}, {"id": "n3", "label": "Ouvrir le conteneur", "x": 310, "y": 100}, {"id": "n4", "label": "Charger les fournisseurs", "x": 0, "y": 200}, {"id": "n5", "label": "Sélectionner et examiner", "x": 310, "y": 200}], "edges": [{"from": "n0", "to": "n1"}, {"from": "n1", "to": "n2"}, {"from": "n2", "to": "n3"}, {"from": "n3", "to": "n4"}, {"from": "n4", "to": "n5"}]}
+{
+  "type": "flow",
+  "title": "De la capture à l’analyse",
+  "nodes": [
+    {
+      "id": "n0",
+      "label": "Choisir les sources",
+      "x": 0,
+      "y": 0
+    },
+    {
+      "id": "n1",
+      "label": "Enregistrer la cible",
+      "x": 310,
+      "y": 0
+    },
+    {
+      "id": "n2",
+      "label": "Arrêter et finaliser",
+      "x": 310,
+      "y": 140
+    },
+    {
+      "id": "n3",
+      "label": "Ouvrir le conteneur",
+      "x": 0,
+      "y": 140
+    },
+    {
+      "id": "n4",
+      "label": "Charger les fournisseurs",
+      "x": 0,
+      "y": 280
+    },
+    {
+      "id": "n5",
+      "label": "Sélectionner et examiner",
+      "x": 310,
+      "y": 280
+    }
+  ],
+  "edges": [
+    {
+      "to": "n1",
+      "from": "n0"
+    },
+    {
+      "to": "n2",
+      "from": "n1"
+    },
+    {
+      "to": "n3",
+      "from": "n2"
+    },
+    {
+      "to": "n4",
+      "from": "n3"
+    },
+    {
+      "to": "n5",
+      "from": "n4"
+    }
+  ],
+  "description": "Suivez les flèches dans l’ordre ; vérifiez les sources et la finalisation avant d’interpréter les données. Ce schéma ne contient aucune mesure de votre capture."
+}
 ```

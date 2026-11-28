@@ -4,6 +4,8 @@ title: capture_probe
 description: Probe a development game/Quest plugin by IPv4; no capture starts.
 section: Reference / Developer API
 parent: api-capture
+previous: api-capture
+next: operation-capture-start-capture-start
 order: 100
 kind: api
 symbol: capture_probe

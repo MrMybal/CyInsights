@@ -4,7 +4,9 @@ title: open_trace
 description: Open an existing application document by absolute path, read-only. Returns accepted, not analysis completion; poll get_state. No large trace duplication.
 section: Reference / Developer API
 parent: api-session
-order: 100
+previous: operation-get-state-get-state
+next: operation-get-capabilities-get-capabilities
+order: 101
 kind: api
 symbol: open_trace
 revision: 108e36e44471

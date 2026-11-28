@@ -7,7 +7,7 @@ import shutil
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
-REVISION = '6ddf9a582defb2f11fbb3f992afef6f98dcadc93'
+REVISION = '9837f815cdaa67e3206f68e15d04f4700f040dbf'
 REPOSITORY = 'https://github.com/MrMybal/CyDoc.git'
 
 def main():

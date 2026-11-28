@@ -4,7 +4,9 @@ title: focus_view
 description: Afficher une vue d’analyse native existante sans démarrer de capture.
 section: Référence / API développeur
 parent: api-session
-order: 100
+previous: operation-get-metadata-get-metadata
+next: operation-cancel-loading-cancel-loading
+order: 104
 kind: api
 symbol: focus_view
 sourceRevision: 108e36e44471
@@ -14,7 +16,7 @@ Afficher une vue d’analyse native existante sans démarrer de capture.
 
 ## Contrat d’appel {#call-contract}
 
-Appelez CyInsightsCli invoke OPERATION --pid PID --json JSON, le registre de l’assistant ou MCP natif. Le resultat contient les donnees de l’application. Utilisez job_start/job_result pour les resultats durables ; une action acceptee peut encore etre en cours.
+Appelez CyInsightsCli invoke OPERATION --pid PID --json JSON, le registre de l’assistant ou MCP natif. Le résultat contient les données de l’application. Utilisez job_start/job_result pour les résultats durables ; une action acceptée peut encore être en cours.
 
 Permissions : `appControl`
 
@@ -116,7 +118,7 @@ CyInsightsCli invoke focus_view --pid PID --params-file parameters.json
 
 ## Retour {#returns}
 
-`JSON` — Resultat natif structure. Les actions acceptees peuvent encore charger ; consulter get_state/capture_status. job_result fournit les sorties conservees des taches explicites.
+`JSON` — Résultat natif structuré. Les actions acceptées peuvent encore charger ; consultez get_state/capture_status. job_result fournit les sorties conservées des tâches explicites.
 
 ## Références {#references}
 

@@ -2,10 +2,13 @@
 id: ai
 title: AI Inspector, MCP and SDK
 description: Local tools, external clients, permissions and compact evidence.
-section: Guides
+section: Reference / Developer API
 order: 0
 parent: developer-api
-revision: 902403edeac5
+revision: 012921292eff
+previous: developer-api
+next: api-session
+kind: guide
 ---
 
 AI Inspector lets you run the application's native analysis tools and review findings. Open **Tools**, choose an operation, inspect its parameters, then run it. Preparing the form does not execute the tool. The native tools do not require an external model, Python or an MCP client.
@@ -31,6 +34,24 @@ so copy the new URL. Configurations with no explicit choice migrate to Free;
 existing profile choices remain intact. Invalid explicit settings use Protected
 without rewriting the original file. Validation and technical preconditions stay
 active in every profile. Native provider terminal/file permissions are separate.
+
+## Local discovery {#local-discovery}
+
+When the bridge is enabled, `GET /.well-known/cymcp` on its HTTP listener
+publishes only `CyInsights`, MCP server version `0.7.5`, protocol `mcp`, path
+`/mcp` and the active profile's `requiresToken`. The announcement is public even
+in Protected, without credentials, tool catalogue or trace data. It is not cached.
+Origin/Host checks and actual endpoint authentication still apply.
+
+CyMCPHub scans local listeners and identifies the server with `probe_local_mcp`;
+CyInsights does not scan ports. Free/Local controlled are active, while Protected/
+Token only are identified as requiring authentication. `/mcp` has a separate
+handler; `/v1` retains its SDK command permissions and profile authentication.
+Disabling the bridge closes this listener. Changing profiles requires copying
+the new address.
+
+A compatible Hub discovery client is needed to identify protected endpoints.
+Updating this server does not update the separately installed Hub.
 
 ## Integrated assistant {#integrated-assistant}
 Open **Assistant > Connection and options**, detect providers/local services, choose an explicit provider and model, then connect. The CyMCPSDK panel shows streamed Markdown, tool activity and errors, supports cancellation and provider-compatible attachments. Use an environment variable or a memory-only key. Saved conversations restore without resending turns. Model weights are not bundled; existing Codex, Ollama, LM Studio, llama.cpp and supported API profiles retain their own authentication and capabilities.
@@ -67,5 +88,69 @@ Loading a provider can continue after a request is accepted; use the visible pro
 Summaries first; individual events support a finding.
 
 ```diagram
-{"type": "flow", "title": "A focused investigation", "nodes": [{"id": "n0", "label": "Check sources/units", "x": 0, "y": 0}, {"id": "n1", "label": "Find slow frames", "x": 310, "y": 0}, {"id": "n2", "label": "Select short range", "x": 0, "y": 100}, {"id": "n3", "label": "Inspect one domain", "x": 310, "y": 100}, {"id": "n4", "label": "Compare good case", "x": 0, "y": 200}, {"id": "n5", "label": "Evidence + limits", "x": 310, "y": 200}], "edges": [{"from": "n0", "to": "n1"}, {"from": "n1", "to": "n2"}, {"from": "n2", "to": "n3"}, {"from": "n3", "to": "n4"}, {"from": "n4", "to": "n5"}]}
+{
+  "type": "flow",
+  "title": "A focused investigation",
+  "nodes": [
+    {
+      "id": "n0",
+      "label": "Check sources/units",
+      "x": 0,
+      "y": 0
+    },
+    {
+      "id": "n1",
+      "label": "Find slow frames",
+      "x": 310,
+      "y": 0
+    },
+    {
+      "id": "n2",
+      "label": "Select short range",
+      "x": 310,
+      "y": 140
+    },
+    {
+      "id": "n3",
+      "label": "Inspect one domain",
+      "x": 0,
+      "y": 140
+    },
+    {
+      "id": "n4",
+      "label": "Compare good case",
+      "x": 0,
+      "y": 280
+    },
+    {
+      "id": "n5",
+      "label": "Evidence + limits",
+      "x": 310,
+      "y": 280
+    }
+  ],
+  "edges": [
+    {
+      "to": "n1",
+      "from": "n0"
+    },
+    {
+      "to": "n2",
+      "from": "n1"
+    },
+    {
+      "to": "n3",
+      "from": "n2"
+    },
+    {
+      "to": "n4",
+      "from": "n3"
+    },
+    {
+      "to": "n5",
+      "from": "n4"
+    }
+  ],
+  "description": "Follow the arrows in order; check sources and finalization before interpreting data. This diagram contains no measurements from your recording."
+}
 ```

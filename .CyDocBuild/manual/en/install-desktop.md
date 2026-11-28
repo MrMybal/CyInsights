@@ -5,23 +5,28 @@ description: Windows installer, portable archive and explicit engine registratio
 section: Guides
 order: 1
 parent: desktop
-revision: 7145e6b195b8
+revision: e39a3f906cca
+previous: desktop
+next: opening-traces
+kind: guide
 ---
 
 The desktop product targets Windows x64; Android recordings are analyzed on the PC. Both Windows formats include the application, helper tools, this complete offline manual and license notices.
 
 ## Choose an edition {#choose-edition}
 
-Use the Setup EXE for a per-user installation with Start menu shortcuts and an entry in Windows Apps. Administrator rights are not required. The desktop shortcut and Open-with registration are optional. Settings remain in LocalAppData/CyInsights; uninstalling removes packaged application files, preserving preferences and additional recordings. Close CyInsights and capture tools before installing or uninstalling.
+Use the trusted offline Setup EXE for a managed per-user installation with CyInstaller. Choose a new empty destination; the default is `%LOCALAPPDATA%/Programs/CyInsights-CyInstaller`. Close CyInsights and capture tools first. Keep the packaged `cyinstall.exe` and `cyinstall-ui.exe` with the application. See [Updates](doc:updates) for stable/Beta selection, repair and migration from the former installer.
 
-For the Portable ZIP, extract the complete archive into a writable folder and run CyInsightsApp.exe. Keep CyInsightsUpdater.exe, CyCaptureTool.exe, Documentation/ and cyinsights-portable.txt beside it. No installer, shortcut or file association is required.
+For the Portable ZIP, extract the complete archive into a writable folder and run `CyInsightsApp.exe`. Keep all packaged helper tools, `Documentation/`, license notices and `cyinsights-portable.txt`. The complete CyInstaller Portable ZIP includes its local updater. Use **Help > Updates** after extraction or moving the complete folder; `Data/` is preserved. See [migration](doc:updates#migration) for older copies and trust policies.
 
 ## Portable data {#portable-data}
 
-With cyinsights-portable.txt present, preferences, window layout, native-reader cache, logs and update transactions use the adjacent Data/ folder. Move the complete folder to keep those files. This edition does not read the installed edition's preferences. Registered Unreal paths/readers remain tied to the host engine installation; the browser and operating system can still keep their own temporary data and reading preferences. Original recordings remain separate from settings/index caches.
+With cyinsights-portable.txt present, preferences, window layout, native-reader cache and logs use the adjacent Data/ folder. Move the complete folder to keep those files. This edition does not read the installed edition's preferences. Registered Unreal paths/readers remain tied to the host engine installation; the browser and operating system can still keep their own temporary data and reading preferences. Original recordings remain separate from settings/index caches.
 
 ## Register Unreal {#register-unreal}
-In Session, expand Sources / Native analyzer. Browse engine folder selects the engine root or its Engine directory; choose Add engine. Registration is saved. Prepare native readers builds the matching local adapters with that installation; it does not compile the entire engine. Engine headers/libraries and a compatible C++ toolchain must be present.
+In Session, expand Sources / Native analyzer. Use **Browse engine folder** to select the engine root or its `Engine` directory, or enter the path and choose **Add engine**. Registration is saved and preparation starts automatically in the background. **Prepare native readers** retries preparation for the selected installation. It builds the matching adapters, not the entire engine. A licensed compatible UE 5.5–5.8 installation, its headers/libraries and a compatible C++ toolchain are required; UE 5.8 needs MSVC 14.44.
+
+Expected result: the selected engine and preparation status appear in Session. When ready, open a trace or retry **Analysis > Analyze native timing**. If preparation fails, keep its exact message and check [native-reader troubleshooting](doc:troubleshooting#native-reader-preparation).
 
 Engines are added explicitly, without an automatic disk-wide search. If a reader is missing/incompatible, register the correct engine and retry Analysis > Analyze native timing after preparation finishes. An export bridge remains available for supported providers. Engine binaries from Epic are not redistributed in this package.
 

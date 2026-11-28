@@ -4,6 +4,8 @@ title: set_range
 description: Select a time interval shared by native analysis panels; optionally focus Timing.
 section: Reference / Developer API
 parent: api-timing
+previous: api-timing
+next: operation-filter-function-filter-function
 order: 100
 kind: api
 symbol: set_range

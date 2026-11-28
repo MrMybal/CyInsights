@@ -1,0 +1,30 @@
+# Changelog
+
+## [0.2.2-alpha.9] - 2026-11-28
+<!-- cyinstaller: severity=optional -->
+
+- Adopt the official CyInstaller 410d520 release in explicit GitHub mode without keys.
+- Ship autonomous movable portable copies and their update payloads; preserve Data and installed profiles.
+- Keep normal close/reopen, startup confirmation and rollback through each copy’s local engine.
+- Update CyDoc to 0.2.0 with complete English/French learning paths and clearer diagnostics.
+- Rebuild Windows x64 and Quest APKs from the current native AI/SDK sources.
+- Document the explicit fresh-install migration required for Ed25519/root-trusted copies.
+
+## [0.2.2-alpha.8] - 2026-11-27
+<!-- cyinstaller: severity=optional -->
+
+### Windows installation and updates
+- Delegate Windows updates to the installation's CyInstaller engine and native update window.
+- Preserve installed preferences and reopen capture paths after an accepted update.
+- Provide signed release metadata, an offline Setup and an unmanaged portable archive.
+- Keep stable updates as the default; Beta is an explicit option for test releases.
+
+### Native AI
+- Integrate CyMCPSDK 0.7.5 at revision 35d2d4f with public local MCP discovery.
+- Preserve the Free default and the other explicit local access profiles.
+
+## [0.2.2-alpha.7] - 2026-11-19
+<!-- cyinstaller: severity=optional -->
+
+- Previous native AI/SDK application baseline. Existing public release notes are
+  retained under Docs/Release-0.2.2-alpha.7.md.

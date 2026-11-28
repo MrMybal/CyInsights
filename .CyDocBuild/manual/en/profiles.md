@@ -5,7 +5,10 @@ description: Light defaults and opt-in diagnostic sources.
 section: Guides
 order: 18
 parent: capture
-revision: 367c4bd98bc9
+revision: 246890906de3
+previous: unreal-plugin
+next: quest-capture
+kind: guide
 ---
 
 Start light, then add the source needed for your question. Basic defaults retain CPU/GPU scopes, frames, anchors and lightweight per-frame observations. Extra Stats aggregation, process memory, task/network/file/loading/log/LLM channels, detailed Windows payloads and image/texture readbacks are separate options.
@@ -29,5 +32,77 @@ There is no universal zero-overhead promise or fixed cost for every game. Note t
 Each extra source can add overhead; no universal percentage is claimed.
 
 ```diagram
-{"type": "flow", "title": "Increase detail as needed", "nodes": [{"id": "n0", "label": "Basic scopes/frames", "x": 0, "y": 0}, {"id": "n1", "label": "Selected activities", "x": 310, "y": 0}, {"id": "n2", "label": "Detailed GPU stages", "x": 0, "y": 100}, {"id": "n3", "label": "Optional images", "x": 310, "y": 100}, {"id": "n4", "label": "Short diagnostic", "x": 0, "y": 200}, {"id": "n5", "label": "Retest light profile", "x": 310, "y": 200}], "edges": [{"from": "n0", "to": "n1"}, {"from": "n1", "to": "n2"}, {"from": "n2", "to": "n3"}, {"from": "n3", "to": "n4"}, {"from": "n4", "to": "n5"}]}
+{
+  "type": "flow",
+  "title": "Increase detail as needed",
+  "nodes": [
+    {
+      "id": "n0",
+      "label": "Basic scopes/frames",
+      "x": 310,
+      "y": 0
+    },
+    {
+      "id": "n1",
+      "label": "Selected activities",
+      "x": 0,
+      "y": 140
+    },
+    {
+      "id": "n2",
+      "label": "Detailed GPU stages",
+      "x": 310,
+      "y": 140
+    },
+    {
+      "id": "n3",
+      "label": "Optional images",
+      "x": 620,
+      "y": 140
+    },
+    {
+      "id": "n4",
+      "label": "Short diagnostic",
+      "x": 310,
+      "y": 300
+    },
+    {
+      "id": "n5",
+      "label": "Retest light profile",
+      "x": 310,
+      "y": 430
+    }
+  ],
+  "edges": [
+    {
+      "to": "n1",
+      "from": "n0"
+    },
+    {
+      "to": "n2",
+      "from": "n0"
+    },
+    {
+      "to": "n3",
+      "from": "n0"
+    },
+    {
+      "to": "n4",
+      "from": "n1"
+    },
+    {
+      "to": "n4",
+      "from": "n2"
+    },
+    {
+      "to": "n4",
+      "from": "n3"
+    },
+    {
+      "to": "n5",
+      "from": "n4"
+    }
+  ],
+  "description": "Activities, GPU stages and images are options for the question, not prerequisites for one another. Keep detailed capture short and retest with a light profile."
+}
 ```

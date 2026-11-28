@@ -4,7 +4,9 @@ title: capture_status
 description: Compact current receiver/packaging state and completed archive path.
 section: Reference / Developer API
 parent: api-capture
-order: 100
+previous: operation-capture-gpu-capture-gpu
+next: operation-capture-stop-capture-stop
+order: 103
 kind: api
 symbol: capture_status
 revision: 108e36e44471

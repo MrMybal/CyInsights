@@ -4,7 +4,9 @@ title: filter_function
 description: Highlight every occurrence of an exact full name, across native identities; empty string clears.
 section: Reference / Developer API
 parent: api-timing
-order: 100
+previous: operation-set-range-set-range
+next: operation-list-threads-list-threads
+order: 101
 kind: api
 symbol: filter_function
 revision: 108e36e44471

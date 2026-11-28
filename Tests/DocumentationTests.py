@@ -1,5 +1,6 @@
 """Checks against the real CyDoc export and application-owned authoring inputs."""
 import hashlib
+from html.parser import HTMLParser
 import importlib.util
 import json
 from pathlib import Path
@@ -70,8 +71,13 @@ class DocumentationTests(unittest.TestCase):
         self.assertEqual(len([p for p in self.data['pages'] if p['id'].startswith('operation-')]),2*len(ops))
 
     def test_links_aliases_and_sections(self):
+        class Links(HTMLParser):
+            def __init__(self, html):
+                super().__init__();self.hrefs=[];self.feed(html)
+            def handle_starttag(self, tag, attrs):
+                if tag=='a':self.hrefs.extend(value for key,value in attrs if key=='href' and value)
         for p in self.data['pages']:
-            for href in p.get('links',[]):
+            for href in Links(p['html']).hrefs:
                 match=re.match(r'^#/([^/]+)/([^/?]+)(?:/([^?]+))?',href)
                 if not match:continue
                 locale,target,anchor=[unquote(s) if s else s for s in match.groups()]
@@ -82,6 +88,41 @@ class DocumentationTests(unittest.TestCase):
                 if anchor:self.assertIn(anchor,{h['id'] for h in dest['headings']}|set(dest.get('anchors',[])),href)
         self.assertEqual(self.data['aliases']['overview'],'welcome')
         self.assertIn('reference-docs-nativeactivities',self.data['aliases'])
+
+    def test_existing_public_addresses_are_preserved(self):
+        contract=json.loads((DOC/'route-contract.json').read_text(encoding='utf-8'))
+        for key, original in contract['pages'].items():
+            locale,ident=key.split('/',1)
+            page=self.pages[ident,locale]
+            self.assertTrue(set(original['headings'])<={h['id'] for h in page['headings']},key)
+            self.assertTrue(set(original['anchors'])<=set(page.get('anchors',[])),key)
+            self.assertTrue(set(original['media'])<=set(re.findall(r'data-cydoc-id="([^"]+)"',page['html'])),key)
+        for alias,target in contract['aliases'].items():
+            self.assertEqual(self.data['aliases'].get(alias),target,alias)
+
+    def test_learning_paths_and_tutorial_outcomes(self):
+        for (ident,locale),page in self.pages.items():
+            other=self.pages[ident,'fr' if locale=='en' else 'en']
+            for direction in ['previous','next']:
+                self.assertEqual(page.get(direction),other.get(direction),(ident,direction))
+                target=page.get(direction)
+                if target:
+                    target,_,anchor=target.partition('#')
+                    destination=self.pages[target,locale]
+                    if anchor:self.assertIn(anchor,{h['id'] for h in destination['headings']})
+        self.assertEqual(self.pages['welcome','en']['previous'],'')
+        self.assertEqual(self.pages['functions','en']['next'],'comparison')
+        self.assertEqual(self.pages['tile-recording','fr']['next'],'')
+        for ident in ['desktop','capture','functions','quest-hud']:
+            for locale in ['en','fr']:
+                page=self.pages[ident,locale]
+                self.assertIn('step-result',page['html'],ident)
+                self.assertIn('step-troubleshooting',page['html'],ident)
+                self.assertIn('Expected result' if locale=='en' else 'Résultat attendu',page['text'])
+        self.assertEqual(self.pages['timeline','en']['kind'],'guide')
+        for locale in ['en','fr']:
+            self.assertIn('dependency-graph',{h['id'] for h in self.pages['gpu-desktop',locale]['headings']})
+            self.assertIn('diagram-description',self.pages['timeline',locale]['html'])
 
     def test_distribution_is_only_reader_resources(self):
         self.assertEqual({p.name for p in HELP.iterdir()},{'Documentation.html','DocAI.md','DocData'})
@@ -120,5 +161,11 @@ class DocumentationTests(unittest.TestCase):
         android=(ROOT/'Quest/CyInsightOVR/src/org/cyinsights/ovr/HelpActivity.java').read_text(encoding='utf-8')
         self.assertIn('file:///android_asset/Documentation/Documentation.html',android)
         self.assertIn('setBlockNetworkLoads(true)',android)
+        for source in [ROOT/'README.md',ROOT/'README.fr.md',ROOT/'Quest/CyInsightOVR/README.md',ROOT/'Plugins/CyInsights/README.md',*[ROOT/'Tools'/name/'README.md' for name in ['NativeActivities','NativeTasks','NativeTiming','WindowsCollector']]]:
+            text=source.read_text(encoding='utf-8')
+            self.assertNotIn('https://mrmybal.github.io/CyInsights/#/',text,source.name)
+            for locale,ident,anchor in re.findall(r'Documentation\.html#/([^/]+)/([^/\s)"<>]+)(?:/([^\s)"<>]+))?',text):
+                page=self.pages[ident,locale]
+                if anchor:self.assertIn(anchor,{h['id'] for h in page['headings']})
 
 if __name__=='__main__':unittest.main(verbosity=2)

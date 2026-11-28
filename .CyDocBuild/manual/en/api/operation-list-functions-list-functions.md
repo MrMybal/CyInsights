@@ -4,7 +4,9 @@ title: list_functions
 description: Paged native timer identities; frame identities excluded.
 section: Reference / Developer API
 parent: api-timing
-order: 100
+previous: operation-list-threads-list-threads
+next: operation-hotspots-hotspots
+order: 103
 kind: api
 symbol: list_functions
 revision: 108e36e44471

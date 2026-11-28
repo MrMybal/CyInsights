@@ -4,7 +4,9 @@ title: load_counters
 description: Charger les échantillons des compteurs en arrière-plan. frameOnly lit les instantanés du plugin par frame sans export externe des compteurs. Suivre get_state.counters.
 section: Référence / API développeur
 parent: api-counters
-order: 100
+previous: operation-list-counters-list-counters
+next: operation-query-counters-query-counters
+order: 101
 kind: api
 symbol: load_counters
 sourceRevision: 108e36e44471
@@ -14,7 +16,7 @@ Charger les échantillons des compteurs en arrière-plan. frameOnly lit les inst
 
 ## Contrat d’appel {#call-contract}
 
-Appelez CyInsightsCli invoke OPERATION --pid PID --json JSON, le registre de l’assistant ou MCP natif. Le resultat contient les donnees de l’application. Utilisez job_start/job_result pour les resultats durables ; une action acceptee peut encore etre en cours.
+Appelez CyInsightsCli invoke OPERATION --pid PID --json JSON, le registre de l’assistant ou MCP natif. Le résultat contient les données de l’application. Utilisez job_start/job_result pour les résultats durables ; une action acceptée peut encore être en cours.
 
 Permissions : `appControl`
 
@@ -111,7 +113,7 @@ CyInsightsCli invoke load_counters --pid PID --params-file parameters.json
 
 ## Retour {#returns}
 
-`JSON` — Resultat natif structure. Les actions acceptees peuvent encore charger ; consulter get_state/capture_status. job_result fournit les sorties conservees des taches explicites.
+`JSON` — Résultat natif structuré. Les actions acceptées peuvent encore charger ; consultez get_state/capture_status. job_result fournit les sorties conservées des tâches explicites.
 
 ## Références {#references}
 

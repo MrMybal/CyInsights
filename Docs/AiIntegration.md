@@ -1,7 +1,7 @@
 # Native assistant, CLI and MCP
 
-CyInsights embeds **CyMCPSDK 0.7.1**, revision
-`34d4bcae126bc83d1a2925b5047dac36e3d09d92`, compiled from the local source
+CyInsights embeds **CyMCPSDK 0.7.5**, revision
+`35d2d4fd85982d3d0ba278594e85fa37f325b4f2`, compiled from the local source
 snapshot in `ThirdParty/CyMCPSDK`. No Python runtime or CyToolsCore installation
 is required. The Unreal recording plugin and Quest APK remain separate; this
 integration concerns the Windows desktop profiler.
@@ -156,6 +156,29 @@ access control; the HTTP profile determines whether HTTP callers need a token.
 SDK HTTP clients can subscribe to the bounded change journal; stdio clients use
 TTL and explicit refresh. No custom MCP framing or authentication parser is used.
 
+## Local discovery and CyMCPHub
+
+The existing HTTP listener publishes `GET /.well-known/cymcp` through the SDK's
+`LocalMcpEndpoint`. The response contains exactly the application/server name
+`CyInsights`, MCP server version `0.7.5` (SDK version), protocol `mcp`, path `/mcp`
+and the active profile's `requiresToken` boolean. It needs no token, including in
+Protected and Token only, and contains no credentials, catalogue or trace state.
+It is not cached. Origin/Host checks remain active.
+
+The MCP route has its own handler and explicit profile authentication callback.
+The `/v1` SDK command handler retains its existing profile-based authentication
+and operation gates. A non-MCP SDK command sent to `/mcp` is rejected. Switching
+profiles restarts the listener and refreshes both identity and token policy;
+copy its new address. Disabling the bridge closes this listener and advertisement.
+
+`cymcp::probe_local_mcp(url)` identifies this endpoint without listing or calling
+business tools. Free/Local controlled are active endpoints; Protected/Token only
+are named authentication-required endpoints. CyMCPHub owns TCP listener discovery
+and port probing. CyInsights does not scan ports or broadcast its identity. A compatible Hub discovery
+client is required to identify protected endpoints. The supplied Hub 0.3.3 binary
+identified Free during this verification; its CLI/catalogue rebuilt locally with
+SDK 0.7.5 also identified Protected. The existing Hub installation was not changed.
+
 ## Results, jobs and old data
 
 Synchronous calls remain available. Use `job_start` with `operation` and
@@ -211,7 +234,11 @@ fail visibly instead of losing validation. No remote server is contacted by defa
 
 ## Source build and validation
 
-CMake 3.24+, MSVC C++20, the existing build-time Python/Node documentation tools.
+CMake 3.24+, MSVC C++20, the existing build-time Python/Node documentation tools,
+and a libcurl development installation with TLS are required. Set `CURL_ROOT` or
+`CMAKE_PREFIX_PATH` for its CMake package. The Windows build uses static MSVC /MT
+libcurl with system Schannel (8.23.0 verified locally); no separate runtime DLL
+is needed. Sources and licenses remain distinct from the SDK snapshot.
 Core, Platform, Http, MCP, AI and ChatUI are built; Local, examples, ChatApp and
 SDK test/demo executables are off. CyUI DocumentViews/Code are added to the
 existing explicit module set; Audio, Gallery, CEF and CodeEditor remain off.

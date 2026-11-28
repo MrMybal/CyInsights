@@ -4,7 +4,9 @@ title: open_comparison
 description: Charger la capture B dans Compare en gardant A ouverte. La source persistante reste en lecture seule et n’est pas copiée dans une tâche SDK ; suivre get_state.comparison.
 section: Référence / API développeur
 parent: api-timing
-order: 100
+previous: operation-publish-finding-publish-finding
+next: operation-query-comparison-query-comparison
+order: 109
 kind: api
 symbol: open_comparison
 sourceRevision: 108e36e44471
@@ -14,7 +16,7 @@ Charger la capture B dans Compare en gardant A ouverte. La source persistante re
 
 ## Contrat d’appel {#call-contract}
 
-Appelez CyInsightsCli invoke OPERATION --pid PID --json JSON, le registre de l’assistant ou MCP natif. Le resultat contient les donnees de l’application. Utilisez job_start/job_result pour les resultats durables ; une action acceptee peut encore etre en cours.
+Appelez CyInsightsCli invoke OPERATION --pid PID --json JSON, le registre de l’assistant ou MCP natif. Le résultat contient les données de l’application. Utilisez job_start/job_result pour les résultats durables ; une action acceptée peut encore être en cours.
 
 Permissions : `appControl`
 
@@ -114,7 +116,7 @@ CyInsightsCli invoke open_comparison --pid PID --params-file parameters.json
 
 ## Retour {#returns}
 
-`JSON` — Resultat natif structure. Les actions acceptees peuvent encore charger ; consulter get_state/capture_status. job_result fournit les sorties conservees des taches explicites.
+`JSON` — Résultat natif structuré. Les actions acceptées peuvent encore charger ; consultez get_state/capture_status. job_result fournit les sorties conservées des tâches explicites.
 
 ## Références {#references}
 

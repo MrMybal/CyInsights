@@ -4,7 +4,9 @@ title: query_counters
 description: Summaries over every observation in range, optional bounded time bins and sample pages. Integers remain exact strings; means are doubles. No carry-forward for missing samples.
 section: Reference / Developer API
 parent: api-counters
-order: 100
+previous: operation-load-counters-load-counters
+next: operation-query-frame-stats-query-frame-stats
+order: 102
 kind: api
 symbol: query_counters
 revision: 108e36e44471

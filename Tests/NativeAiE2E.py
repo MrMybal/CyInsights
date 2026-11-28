@@ -10,6 +10,7 @@ import subprocess
 import threading
 import time
 import hashlib
+import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 class Fixture(BaseHTTPRequestHandler):
@@ -58,7 +59,7 @@ class Fixture(BaseHTTPRequestHandler):
                 chunk({'tool_calls':[{'index':0,'id':'native-filter-1','type':'function','function':{'name':tool,'arguments':json.dumps({'function':'NativeStreamingTest'})}}]},'tool_calls')
             self.wfile.write(b'data: [DONE]\n\n')
             self.wfile.flush()
-        except (BrokenPipeError,ConnectionResetError):
+        except (BrokenPipeError,ConnectionResetError,ConnectionAbortedError):
             pass
 
 def main():
@@ -66,6 +67,7 @@ def main():
     p.add_argument('--binaries',type=Path,required=True)
     p.add_argument('--tests',type=Path,required=True)
     p.add_argument('--output',type=Path,required=True)
+    p.add_argument('--hub',type=Path,help='Optional existing CyMCPHubMcp executable; no Hub source changes')
     a=p.parse_args()
     a.binaries=a.binaries.resolve();a.output=a.output.resolve();a.output.mkdir(parents=True,exist_ok=True)
     # Keep test data within this dedicated build directory, using the supported
@@ -138,6 +140,26 @@ def main():
                 check=subprocess.run([str(a.tests.resolve()),'--http-instance',str(process.pid),str(connection)],capture_output=True,text=True,timeout=30,cwd=a.output)
                 assert check.returncode==0,check.stdout+check.stderr
                 (a.output/f'http-{label}.txt').write_text(check.stdout,encoding='utf-8')
+                if a.hub and actual_profile in ('free','protected_access') and not control:
+                    # Isolated Hub settings and real TCP discovery. Keep only this
+                    # test endpoint; do not store another application's inventory.
+                    hub_root=a.output/f'hub-{label}';hub_root.mkdir(exist_ok=True)
+                    hub_config=hub_root/'empty.json';hub_config.write_text('{"mcpServers":{}}',encoding='utf-8')
+                    hub_env=os.environ.copy()
+                    for variable,folder in [('USERPROFILE','home'),('APPDATA','roaming'),('LOCALAPPDATA','local'),('CYMCP_HUB_DATA','data')]:
+                        path=hub_root/folder;path.mkdir(exist_ok=True);hub_env[variable]=str(path)
+                    hub_env['CYMCP_HUB_CONFIG']=str(hub_config)
+                    inventory=subprocess.run([str(a.hub.resolve()),'--workspace',str(hub_root),'--config',str(hub_config),'--list'],capture_output=True,text=True,encoding='utf-8',timeout=120,env=hub_env)
+                    assert inventory.returncode==0,('Hub inventory failed',inventory.stderr)
+                    entries=json.loads(inventory.stdout)['servers']
+                    matches=[item for item in entries if item.get('connection',{}).get('url')==url]
+                    assert len(matches)==1,'Hub did not discover the actual application listener'
+                    item=matches[0]
+                    assert item.get('serverName')=='CyInsights' and item.get('serverVersion')==endpoint['sdkVersion'],item.get('status')
+                    assert item['status']==('authentication_required' if required else 'verified'),item['status']
+                    assert item['source']=='Local TCP' and item['pid']==process.pid
+                    summary={key:item[key] for key in ('name','serverName','serverVersion','status','source','pid')}
+                    (hub_root/'result.json').write_text(json.dumps(summary,indent=2),encoding='utf-8')
                 if not allowed:
                     check=subprocess.run([str(a.tests.resolve()),'--denied',str(process.pid),str(cli)],capture_output=True,text=True,timeout=30,cwd=a.output)
                     assert check.returncode==0,check.stdout+check.stderr
@@ -168,7 +190,7 @@ def main():
         if original_options is None:options.unlink(missing_ok=True)
         else:options.write_bytes(original_options)
     (a.output/'profiles.json').write_text(json.dumps(profile_results,indent=2),encoding='utf-8')
-    (a.output/'result.json').write_text(json.dumps({'status':'passed','sdk':'0.7.1','cli':'headless and real-instance','chat':'streaming HTTP protocol fixture, real app mutation, cancel and restore','mcp':'native SDK stdio client/server on real instance','permission':'Free/default and all explicit profiles, HTTP token enforcement and shared mutation gates'},indent=2))
+    (a.output/'result.json').write_text(json.dumps({'status':'passed','sdk':'0.7.5','cli':'headless and real-instance','chat':'streaming HTTP protocol fixture, real app mutation, cancel and restore','mcp':'native SDK HTTP/stdio, public identity and probe_local_mcp on real instance','permission':'Free/default and all explicit profiles, HTTP token enforcement and shared mutation gates','hub':'real TCP inventory in Free/Protected' if a.hub else 'not requested'},indent=2))
     print('Native CLI, chat and MCP end-to-end checks passed')
 
 if __name__=='__main__':main()

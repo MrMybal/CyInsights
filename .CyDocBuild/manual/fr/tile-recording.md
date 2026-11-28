@@ -5,7 +5,10 @@ description: Consentement, relecture et alignement temporel.
 section: Guides
 order: 17
 parent: quest-heatmap
-sourceRevision: ed36a666a855
+sourceRevision: c9fb67333211
+previous: quest-heatmap
+next:
+kind: guide
 ---
 
 Avec cible compatible et CyInsightOVR présent, Session / Capture options propose Record Quest tile costs et éventuellement Include associated Quest images. Les images sont désactivées initialement. Choisir une cadence bornée : échantillons de diagnostic, pas vidéo par frame complète.
@@ -24,7 +27,71 @@ Images/tuiles détaillées ajoutent du surcoût. Captures courtes, originaux con
 Association temporelle approximative. Une image noire ne prouve pas la scène capturée.
 
 ```diagram
-{"type": "flow", "title": "Associer tuiles et images", "nodes": [{"id": "n0", "label": "Activer les tuiles", "x": 0, "y": 0}, {"id": "n1", "label": "Choisir les images", "x": 310, "y": 0}, {"id": "n2", "label": "Accepter le partage", "x": 0, "y": 100}, {"id": "n3", "label": "Capturer la cible visible", "x": 310, "y": 100}, {"id": "n4", "label": "Finaliser le .cycapture", "x": 0, "y": 200}, {"id": "n5", "label": "Lire l’écart temporel", "x": 310, "y": 200}], "edges": [{"from": "n0", "to": "n1"}, {"from": "n1", "to": "n2"}, {"from": "n2", "to": "n3"}, {"from": "n3", "to": "n4"}, {"from": "n4", "to": "n5"}]}
+{
+  "type": "flow",
+  "title": "Associer tuiles et images",
+  "nodes": [
+    {
+      "id": "n0",
+      "label": "Activer les tuiles",
+      "x": 0,
+      "y": 0
+    },
+    {
+      "id": "n1",
+      "label": "Choisir les images",
+      "x": 310,
+      "y": 0
+    },
+    {
+      "id": "n2",
+      "label": "Accepter le partage",
+      "x": 310,
+      "y": 140
+    },
+    {
+      "id": "n3",
+      "label": "Capturer la cible visible",
+      "x": 0,
+      "y": 140
+    },
+    {
+      "id": "n4",
+      "label": "Finaliser le .cycapture",
+      "x": 0,
+      "y": 280
+    },
+    {
+      "id": "n5",
+      "label": "Lire l’écart temporel",
+      "x": 310,
+      "y": 280
+    }
+  ],
+  "edges": [
+    {
+      "to": "n1",
+      "from": "n0"
+    },
+    {
+      "to": "n2",
+      "from": "n1"
+    },
+    {
+      "to": "n3",
+      "from": "n2"
+    },
+    {
+      "to": "n4",
+      "from": "n3"
+    },
+    {
+      "to": "n5",
+      "from": "n4"
+    }
+  ],
+  "description": "Suivez les flèches dans l’ordre ; vérifiez les sources et la finalisation avant d’interpréter les données. Ce schéma ne contient aucune mesure de votre capture."
+}
 ```
 
 

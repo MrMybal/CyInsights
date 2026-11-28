@@ -6,6 +6,9 @@ section: Guides
 order: 10
 parent: timeline
 revision: 0ece170ef911
+previous: functions
+next:
+kind: guide
 ---
 
 Open Capture comparison or Analysis > Compare native capture, then select B. Both originals remain read-only and can also stay open in independent tabs/windows.

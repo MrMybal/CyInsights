@@ -4,7 +4,45 @@ title: Record a game
 description: Prepare the plugin, select sources and record only what you need.
 section: Guides
 order: 20
-revision: a807d310e459
+revision: 320a279fb07d
+previous: welcome
+next: unreal-plugin
+kind: guide
 ---
 
-[Connect the Unreal plugin](doc:unreal-plugin), choose a [light capture profile](doc:profiles), then start and stop recording in Session. For Quest hardware stages, follow [Unreal and Meta capture](doc:quest-capture). Open the finalized recording to inspect its data.
+Goal: record a short gameplay sequence and open a finalized file for analysis. You need the [Unreal plugin](doc:unreal-plugin) compiled for your engine/platform, an Editor or supported development client, and a reachable target. The normal plugin port is **41855**.
+
+## Make a first recording {#first-recording}
+
+```steps
+{
+  "items": [
+    {
+      "title": "Connect to the target",
+      "body": "Run the intended game. In **Session**, enter its LAN IPv4 address and choose **Connect to device**.",
+      "result": "The plugin responds with its defaults and capabilities.",
+      "troubleshooting": "If no response arrives, check [connection and zero-byte capture](doc:troubleshooting#capture-stays-at-zero-bytes)."
+    },
+    {
+      "title": "Choose a light profile",
+      "body": "Keep **Use plugin project defaults**, or copy those defaults for this capture. Enable only the sources needed for the question. See [Profiles](doc:profiles).",
+      "result": "The selected options match the intended CPU/GPU or activity analysis.",
+      "troubleshooting": "Extra channels require the corresponding build instrumentation; an enabled option cannot create an unsupported source."
+    },
+    {
+      "title": "Record and stop",
+      "body": "Choose **Start remote trace**, reproduce the short sequence, then **Stop remote trace**.",
+      "result": "Received bytes progress while recording; stopping finalizes the recording before analysis.",
+      "troubleshooting": "Stop a failed recording before retrying. For Quest, keep the scene visible and headset awake; see [combined Unreal/Meta capture](doc:quest-capture)."
+    },
+    {
+      "title": "Check what was captured",
+      "body": "Open the finalized file if it was not opened automatically. Inspect **Session > Recorded sources**, then follow [Your first investigation](doc:desktop#first-investigation).",
+      "result": "The sources and load state support the question you want to investigate.",
+      "troubleshooting": "If a channel is missing, revise the [profile](doc:profiles) and record again. Old recordings cannot gain missing channels."
+    }
+  ]
+}
+```
+
+For detailed Quest hardware stages, complete [Unreal and Meta capture preparation](doc:quest-capture) before recording. Detailed profiling and images add overhead; compare final performance with a light capture.

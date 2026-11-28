@@ -4,7 +4,9 @@ title: query_frame_stats
 description: Values observed inside each frame for one counter. Missing values are null; delayed GPU/stat results keep their recorded frame provenance.
 section: Reference / Developer API
 parent: api-counters
-order: 100
+previous: operation-query-counters-query-counters
+next: operation-pin-counter-pin-counter
+order: 103
 kind: api
 symbol: query_frame_stats
 revision: 108e36e44471

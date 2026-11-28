@@ -4,7 +4,9 @@ title: get_metadata
 description: Lire les métadonnées, les sources et les déclarations d’horloges enregistrées. Les métadonnées absentes ne sont pas déduites.
 section: Référence / API développeur
 parent: api-session
-order: 100
+previous: operation-get-capabilities-get-capabilities
+next: operation-focus-view-focus-view
+order: 103
 kind: api
 symbol: get_metadata
 sourceRevision: 108e36e44471
@@ -14,7 +16,7 @@ Lire les métadonnées, les sources et les déclarations d’horloges enregistr�
 
 ## Contrat d’appel {#call-contract}
 
-Appelez CyInsightsCli invoke OPERATION --pid PID --json JSON, le registre de l’assistant ou MCP natif. Le resultat contient les donnees de l’application. Utilisez job_start/job_result pour les resultats durables ; une action acceptee peut encore etre en cours.
+Appelez CyInsightsCli invoke OPERATION --pid PID --json JSON, le registre de l’assistant ou MCP natif. Le résultat contient les données de l’application. Utilisez job_start/job_result pour les résultats durables ; une action acceptée peut encore être en cours.
 
 Permissions : Lecture seule ; aucune permission supplémentaire pour cette opération.
 
@@ -92,7 +94,7 @@ CyInsightsCli invoke get_metadata --pid PID --params-file parameters.json
 
 ## Retour {#returns}
 
-`JSON` — Resultat natif structure. Les actions acceptees peuvent encore charger ; consulter get_state/capture_status. job_result fournit les sorties conservees des taches explicites.
+`JSON` — Résultat natif structuré. Les actions acceptées peuvent encore charger ; consultez get_state/capture_status. job_result fournit les sorties conservées des tâches explicites.
 
 ## Références {#references}
 

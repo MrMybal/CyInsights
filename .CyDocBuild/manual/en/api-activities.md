@@ -6,6 +6,9 @@ section: Reference / Developer API
 parent: developer-api
 order: 13
 revision: ddeea1fda24c
+previous: api-counters
+next: api-gpu
+kind: api
 ---
 
 Query recorded task phases, network, storage, loading and memory.

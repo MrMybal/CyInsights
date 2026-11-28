@@ -43,22 +43,26 @@ for(const locale of ['en','fr']){
     const parent=Object.keys(groups).find(group=>groups[group].includes(op.id));
     metadata[op.id]={parent,description};
     const permissions=op.permissions?.length?op.permissions.map(p=>'`'+p+'`').join(', '):t('Read-only; no extra operation permission.','Lecture seule ; aucune permission supplémentaire pour cette opération.');
-    const body=description+'\n\n## '+t('Call contract','Contrat d’appel')+' {#call-contract}\n\n'+t('Call CyInsightsCli invoke OPERATION --pid PID --json JSON, the shared assistant registry, or native MCP. Results are structured application data. Use job_start/job_result for durable results; accepted actions may still be running.','Appelez CyInsightsCli invoke OPERATION --pid PID --json JSON, le registre de l’assistant ou MCP natif. Le resultat contient les donnees de l’application. Utilisez job_start/job_result pour les resultats durables ; une action acceptee peut encore etre en cours.')+'\n\n'+t('Permissions: ','Permissions : ')+permissions+'\n\n## '+t('Operation input','Entrée de l’opération')+' {#operation-input}\n\n```json\n'+JSON.stringify(input,null,2)+'\n```\n\n## '+t('Operation output','Sortie de l’opération')+' {#operation-output}\n\n```json\n'+JSON.stringify(output,null,2)+'\n```';
+    const body=description+'\n\n## '+t('Call contract','Contrat d’appel')+' {#call-contract}\n\n'+t('Call CyInsightsCli invoke OPERATION --pid PID --json JSON, the shared assistant registry, or native MCP. Results are structured application data. Use job_start/job_result for durable results; accepted actions may still be running.','Appelez CyInsightsCli invoke OPERATION --pid PID --json JSON, le registre de l’assistant ou MCP natif. Le résultat contient les données de l’application. Utilisez job_start/job_result pour les résultats durables ; une action acceptée peut encore être en cours.')+'\n\n'+t('Permissions: ','Permissions : ')+permissions+'\n\n## '+t('Operation input','Entrée de l’opération')+' {#operation-input}\n\n```json\n'+JSON.stringify(input,null,2)+'\n```\n\n## '+t('Operation output','Sortie de l’opération')+' {#operation-output}\n\n```json\n'+JSON.stringify(output,null,2)+'\n```';
     const required=new Set(input.required||[]);
     return {key:op.id,name:op.id,language:'cpp',kind:'operation',
       signature:'CyInsightsCli invoke '+op.id+' --pid PID --params-file parameters.json',
       description:body,
       parameters:Object.entries(input.properties||{}).map(([name,schema])=>({name,type:schema.type||'object',optional:!required.has(name),default:schema.default===undefined?'':JSON.stringify(schema.default),description:schema.description||t('See the input schema for constraints and allowed values.','Voir le schéma d’entrée pour les contraintes et valeurs autorisées.')})),
-      returnType:'JSON',returns:t('Structured native result. Accepted actions may still be loading; poll get_state/capture_status. job_result provides retained output for explicit background jobs.','Resultat natif structure. Les actions acceptees peuvent encore charger ; consulter get_state/capture_status. job_result fournit les sorties conservees des taches explicites.'),
+      returnType:'JSON',returns:t('Structured native result. Accepted actions may still be loading; poll get_state/capture_status. job_result provides retained output for explicit background jobs.','Résultat natif structuré. Les actions acceptées peuvent encore charger ; consultez get_state/capture_status. job_result fournit les sorties conservées des tâches explicites.'),
       references:groups[parent].filter(id=>id!==op.id).slice(0,3).map(id=>({key:id,name:id}))};
   });
   const inputFile='work/api-'+locale+'.json';
   await mkdir(resolve(base,'work'),{recursive:true});
   await writeFile(resolve(base,inputFile),JSON.stringify({symbols}));
   const pages=await importApi([{format:'cydoc',path:inputFile,prefix:'operation',locale}],{base,locales:[{code:'en'},{code:'fr'}]});
+  const pageIds=new Map(pages.map(page=>[page.title,page.id]));
   for(const page of pages){
     const meta=metadata[page.title];
-    const frontmatter='---\nid: '+page.id+'\ntitle: '+page.title+'\ndescription: '+meta.description.replaceAll('\n',' ')+'\nsection: '+t('Reference / Developer API','Référence / API développeur')+'\nparent: '+meta.parent+'\norder: 100\nkind: api\nsymbol: '+page.title+'\n'+t('revision: ','sourceRevision: ')+fingerprint.slice(0,12)+'\n---\n\n';
+    const siblings=groups[meta.parent],index=siblings.indexOf(page.title);
+    const previous=index?pageIds.get(siblings[index-1]):meta.parent;
+    const next=index+1<siblings.length?pageIds.get(siblings[index+1]):'';
+    const frontmatter='---\nid: '+page.id+'\ntitle: '+page.title+'\ndescription: '+meta.description.replaceAll('\n',' ')+'\nsection: '+t('Reference / Developer API','Référence / API développeur')+'\nparent: '+meta.parent+'\nprevious:'+ (previous?' '+previous:'')+'\nnext:'+(next?' '+next:'')+'\norder: '+(100+index)+'\nkind: api\nsymbol: '+page.title+'\n'+t('revision: ','sourceRevision: ')+fingerprint.slice(0,12)+'\n---\n\n';
     await mkdir(resolve(base,'manual',locale,'api'),{recursive:true});
     await writeFile(resolve(base,'manual',locale,'api',page.id+'.md'),frontmatter+page.markdown.trimEnd()+'\n');
   }

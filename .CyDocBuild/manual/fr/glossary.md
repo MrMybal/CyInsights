@@ -2,10 +2,13 @@
 id: glossary
 title: Unités, preuves et glossaire
 description: Disponibilité, horloges, subpasses et lecture des tuiles.
-section: Guides
+section: Référence / Aide
 order: 23
 parent: reference
-sourceRevision: 97043b5f68a2
+sourceRevision: 4132c64e0691
+previous: shortcuts
+next: updates
+kind: guide
 ---
 
 | Terme | Sens |
@@ -21,7 +24,7 @@ sourceRevision: 97043b5f68a2
 | Hz / FPS | Mises à jour / frames par seconde ; polling n'est pas mesure |
 | Draw call | Commande de dessin, pas nombre de meshes/objets visibles |
 | Triangles d'entrée | Géométrie avant culling et amplification |
-| Render pass / subpass | Travail Vulkan sur pièces jointes / étape interne |
+| Render pass / subpass | Travail Vulkan sur attachements de rendu / étape interne |
 | Tuile GPU | Région de surface avec coûts de stages échantillonnés |
 | Binning / Render | Enveloppe / rendu pouvant inclure vertex et fragment |
 | .utrace / .cycapture / .cyovr | Trace Unreal / conteneur combiné / snapshot tuiles |
@@ -43,5 +46,65 @@ EXEMPLE : couleurs et microsecondes illustratives, sans mesure live. Pas d’ide
 Pipeline conceptuel. Des barres voisines ne sont pas forcément la même frame exécutée.
 
 ```diagram
-{"type": "flow", "title": "Pipeline et attentes", "nodes": [{"id": "n0", "label": "Frame de jeu N", "x": 0, "y": 0}, {"id": "n1", "label": "Rendu décalé possible", "x": 310, "y": 0}, {"id": "n2", "label": "GPU encore décalé", "x": 0, "y": 100}, {"id": "n3", "label": "Attente ≠ travail", "x": 310, "y": 100}, {"id": "n4", "label": "Vérifier les horloges", "x": 0, "y": 200}, {"id": "n5", "label": "Vérifier la cause", "x": 310, "y": 200}], "edges": [{"from": "n0", "to": "n1"}, {"from": "n1", "to": "n2"}, {"from": "n2", "to": "n3"}, {"from": "n3", "to": "n4"}, {"from": "n4", "to": "n5"}]}
+{
+  "type": "flow",
+  "title": "Pipeline et attentes",
+  "nodes": [
+    {
+      "id": "n0",
+      "label": "Frame de jeu N",
+      "x": 0,
+      "y": 0
+    },
+    {
+      "id": "n1",
+      "label": "Rendu décalé possible",
+      "x": 310,
+      "y": 0
+    },
+    {
+      "id": "n2",
+      "label": "GPU encore décalé",
+      "x": 620,
+      "y": 0
+    },
+    {
+      "id": "n3",
+      "label": "Attente ≠ travail",
+      "x": 0,
+      "y": 160
+    },
+    {
+      "id": "n4",
+      "label": "Vérifier les horloges",
+      "x": 310,
+      "y": 160
+    },
+    {
+      "id": "n5",
+      "label": "Vérifier la cause",
+      "x": 620,
+      "y": 160
+    }
+  ],
+  "edges": [
+    {
+      "to": "n1",
+      "from": "n0"
+    },
+    {
+      "to": "n2",
+      "from": "n1"
+    },
+    {
+      "to": "n4",
+      "from": "n3"
+    },
+    {
+      "to": "n5",
+      "from": "n4"
+    }
+  ],
+  "description": "En haut : étapes de travail qui peuvent se chevaucher sur des frames différentes. En bas : démarche de vérification. Les flèches ne donnent ni durée ni alignement exact des frames."
+}
 ```

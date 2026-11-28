@@ -40,10 +40,12 @@ jobs:
       - name: Record actual Windows signature state
         shell: powershell
         run: ./Tools/SignWindowsRelease.ps1 -Directory ./bin/Release -VerifyOnly
-      - name: Prepare locked installer compiler
+      - name: Prepare pinned official CyInstaller engine and UI
         run: python Tools/prepare_installer.py
       - name: Package candidate and checksums
-        run: python Tools/package_release.py --binaries bin/Release --output build/release-candidate --version candidate-${{ github.run_number }} --nsis build/packaging-tools/nsis-3.12/makensis.exe
+        run: |
+          $version = 'v' + (Get-Content VERSION.json -Raw | ConvertFrom-Json).version
+          python Tools/package_release.py --binaries bin/Release --output build/release-candidate --version $version --cyinstaller build/packaging-tools/CyInstaller/cyinstall.exe
       - name: Attest candidate provenance when supported
         if: inputs.attest
         uses: actions/attest@v4
@@ -51,7 +53,7 @@ jobs:
           subject-path: |
             bin/Release/CyInsightsApp.exe
             bin/Release/CyCaptureTool.exe
-            bin/Release/CyInsightsUpdater.exe
+            bin/Release/CyInsightsCli.exe
             build/release-candidate/*.zip
             build/release-candidate/*.exe
       - uses: actions/upload-artifact@v4

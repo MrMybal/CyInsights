@@ -5,7 +5,10 @@ description: APK variants, standalone runtime and one-time permissions.
 section: Guides
 order: 13
 parent: quest
-revision: 812ab254a04b
+revision: c8c687986ff8
+previous: quest
+next: quest-hud
+kind: guide
 ---
 
 Install one APK: Standard for the basic companion or Vulkan for the optional Development-layer features, including draw/triangle counters and experimental heatmap. Preserve the signing key for in-place updates; do not uninstall to fix a signature mismatch without backing up your data.
@@ -24,5 +27,65 @@ Navigate Overview, GPU heatmap, Display & HUD, Heatmap overlay, Connection, Upda
 Complementary components, with separate prerequisites and evidence checks.
 
 ```diagram
-{"type": "flow", "title": "Quest sources and displays", "nodes": [{"id": "n0", "label": "Unreal: native trace", "x": 0, "y": 0}, {"id": "n1", "label": "OVR: local service", "x": 310, "y": 0}, {"id": "n2", "label": "Optional game layer", "x": 0, "y": 100}, {"id": "n3", "label": "Meta GPU sources", "x": 310, "y": 100}, {"id": "n4", "label": "HUD / tile overlay", "x": 0, "y": 200}, {"id": "n5", "label": "PC recording/analysis", "x": 310, "y": 200}], "edges": [{"from": "n0", "to": "n1"}, {"from": "n1", "to": "n2"}, {"from": "n2", "to": "n3"}, {"from": "n3", "to": "n4"}, {"from": "n4", "to": "n5"}]}
+{
+  "type": "flow",
+  "title": "Quest sources and displays",
+  "nodes": [
+    {
+      "id": "n0",
+      "label": "Unreal: native trace",
+      "x": 0,
+      "y": 0
+    },
+    {
+      "id": "n1",
+      "label": "OVR: local service",
+      "x": 310,
+      "y": 140
+    },
+    {
+      "id": "n2",
+      "label": "Optional game layer",
+      "x": 0,
+      "y": 280
+    },
+    {
+      "id": "n3",
+      "label": "Meta GPU sources",
+      "x": 0,
+      "y": 140
+    },
+    {
+      "id": "n4",
+      "label": "HUD / tile overlay",
+      "x": 310,
+      "y": 280
+    },
+    {
+      "id": "n5",
+      "label": "PC recording/analysis",
+      "x": 310,
+      "y": 0
+    }
+  ],
+  "edges": [
+    {
+      "to": "n5",
+      "from": "n0"
+    },
+    {
+      "to": "n1",
+      "from": "n3"
+    },
+    {
+      "to": "n4",
+      "from": "n1"
+    },
+    {
+      "to": "n4",
+      "from": "n2"
+    }
+  ],
+  "description": "The Unreal trace feeds PC analysis. The local service receives Meta GPU data; the optional game layer supplies extra data for supported displays. These paths have separate prerequisites."
+}
 ```

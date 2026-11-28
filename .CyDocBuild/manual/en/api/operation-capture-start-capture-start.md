@@ -4,7 +4,9 @@ title: capture_start
 description: Start a remote development capture and stream to PC. State changes are persistent app actions; SDK cancellation does not stop recording.
 section: Reference / Developer API
 parent: api-capture
-order: 100
+previous: operation-capture-probe-capture-probe
+next: operation-capture-gpu-capture-gpu
+order: 101
 kind: api
 symbol: capture_start
 revision: 108e36e44471

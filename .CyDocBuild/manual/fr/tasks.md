@@ -5,7 +5,10 @@ description: Phases natives, dépendances et candidats CPU déduits.
 section: Guides
 order: 8
 parent: timeline
-sourceRevision: 34baf854b597
+sourceRevision: d98e2896b68e
+previous: timeline
+next: comparison
+kind: guide
 ---
 
 Ouvrir Tasks et charger le fournisseur natif s'il existe. Il faut TaskTrace dans la trace ; les noms de scopes CPU ne reconstruisent pas les identités natives manquantes. Borner les requêtes par intervalle et piste avant les événements/liens détaillés.
@@ -24,5 +27,69 @@ La collecte est optionnelle dans [Profils](doc:profiles). Les phases absentes re
 Résumés d’abord ; les événements appuient un constat.
 
 ```diagram
-{"type": "flow", "title": "Investigation ciblée", "nodes": [{"id": "n0", "label": "Vérifier sources/unités", "x": 0, "y": 0}, {"id": "n1", "label": "Repérer les frames lentes", "x": 310, "y": 0}, {"id": "n2", "label": "Choisir une courte zone", "x": 0, "y": 100}, {"id": "n3", "label": "Examiner un domaine", "x": 310, "y": 100}, {"id": "n4", "label": "Comparer un bon cas", "x": 0, "y": 200}, {"id": "n5", "label": "Preuves + limites", "x": 310, "y": 200}], "edges": [{"from": "n0", "to": "n1"}, {"from": "n1", "to": "n2"}, {"from": "n2", "to": "n3"}, {"from": "n3", "to": "n4"}, {"from": "n4", "to": "n5"}]}
+{
+  "type": "flow",
+  "title": "Investigation ciblée",
+  "nodes": [
+    {
+      "id": "n0",
+      "label": "Vérifier sources/unités",
+      "x": 0,
+      "y": 0
+    },
+    {
+      "id": "n1",
+      "label": "Repérer les frames lentes",
+      "x": 310,
+      "y": 0
+    },
+    {
+      "id": "n2",
+      "label": "Choisir une courte zone",
+      "x": 310,
+      "y": 140
+    },
+    {
+      "id": "n3",
+      "label": "Examiner un domaine",
+      "x": 0,
+      "y": 140
+    },
+    {
+      "id": "n4",
+      "label": "Comparer un bon cas",
+      "x": 0,
+      "y": 280
+    },
+    {
+      "id": "n5",
+      "label": "Preuves + limites",
+      "x": 310,
+      "y": 280
+    }
+  ],
+  "edges": [
+    {
+      "to": "n1",
+      "from": "n0"
+    },
+    {
+      "to": "n2",
+      "from": "n1"
+    },
+    {
+      "to": "n3",
+      "from": "n2"
+    },
+    {
+      "to": "n4",
+      "from": "n3"
+    },
+    {
+      "to": "n5",
+      "from": "n4"
+    }
+  ],
+  "description": "Suivez les flèches dans l’ordre ; vérifiez les sources et la finalisation avant d’interpréter les données. Ce schéma ne contient aucune mesure de votre capture."
+}
 ```

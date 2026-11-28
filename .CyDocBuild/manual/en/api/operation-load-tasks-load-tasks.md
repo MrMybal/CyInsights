@@ -4,6 +4,8 @@ title: load_tasks
 description: Start the installed UE 5.5-5.8 native TaskTrace reader; poll get_state.
 section: Reference / Developer API
 parent: api-activities
+previous: api-activities
+next: operation-query-tasks-query-tasks
 order: 100
 kind: api
 symbol: load_tasks

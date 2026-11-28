@@ -1,7 +1,7 @@
 {
   "source": "https://github.com/MrMybal/CyMCPSDK",
-  "commit": "34d4bcae126bc83d1a2925b5047dac36e3d09d92",
-  "version": "0.7.1",
+  "commit": "35d2d4fd85982d3d0ba278594e85fa37f325b4f2",
+  "version": "0.7.5",
   "scope": "Unmodified native sources; application chooses modules with CMake",
-  "files": 58
+  "files": 61
 }

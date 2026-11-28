@@ -1,6 +1,6 @@
 # CyInsightOVR - standalone Quest GPU tools
 
-**[Documentation](https://mrmybal.github.io/CyInsights/#/en/quest-setup)** · [Documentation en français](https://mrmybal.github.io/CyInsights/#/fr/quest-setup)
+**[Documentation](https://mrmybal.github.io/CyInsights/Documentation.html#/en/quest-setup)** · [Documentation en français](https://mrmybal.github.io/CyInsights/Documentation.html#/fr/quest-setup)
 
 Native Android arm64 application, C++ / Dear ImGui / CyUI. No Unreal installation,
 web runtime or game modification is needed to open this app. The first version is

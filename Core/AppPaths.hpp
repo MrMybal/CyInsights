@@ -5,6 +5,18 @@
 #include <stdexcept>
 
 namespace cyinsights {
+// Resolve engine-created relative paths against this copy, including junctions.
+inline std::filesystem::path ResolvePortableDataPath(const std::filesystem::path& root,
+                                                    const std::filesystem::path& relative) {
+    if(relative.empty()||relative.is_absolute()||relative.has_root_name()||relative.has_root_directory())
+        throw std::runtime_error("Invalid portable data path");
+    auto base=std::filesystem::weakly_canonical(root);
+    auto target=std::filesystem::weakly_canonical(base/relative);
+    auto within=target.lexically_relative(base);
+    if(within.empty()||within.is_absolute()||*within.begin()==L"..")
+        throw std::runtime_error("Portable data path leaves this application copy");
+    return target;
+}
 inline std::filesystem::path ExecutableDirectory() {
     wchar_t path[32768]{};
     auto length=GetModuleFileNameW(nullptr,path,32768);
@@ -18,10 +30,7 @@ inline std::filesystem::path ResolveUserDataDirectory(const std::filesystem::pat
     if(!local.is_absolute())throw std::runtime_error("Windows local application data directory unavailable");
     return local/L"CyInsights";
 }
-inline std::filesystem::path UserDataDirectory() {
-    wchar_t local[32768]{};auto length=GetEnvironmentVariableW(L"LOCALAPPDATA",local,32768);
-    return ResolveUserDataDirectory(ExecutableDirectory(),length&&length<32768?std::filesystem::path(local):std::filesystem::path());
-}
+std::filesystem::path UserDataDirectory();
 inline std::filesystem::path LayoutFile() {
     auto file=UserDataDirectory()/L"CyInsights-layout-v2.ini";
     std::filesystem::create_directories(file.parent_path());

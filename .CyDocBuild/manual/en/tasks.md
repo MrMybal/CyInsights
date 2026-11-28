@@ -5,7 +5,10 @@ description: Native phases, dependencies and derived CPU candidates.
 section: Guides
 order: 8
 parent: timeline
-revision: 34baf854b597
+revision: d98e2896b68e
+previous: timeline
+next: comparison
+kind: guide
 ---
 
 Open Tasks and load the native provider when available. The recording needs TaskTrace; arbitrary CPU scope names cannot reconstruct missing native task identities. Bound queries by interval and lane before asking for individual events/links.
@@ -24,5 +27,69 @@ Task collection is optional in [Profiles](doc:profiles). Missing phases stay una
 Summaries first; individual events support a finding.
 
 ```diagram
-{"type": "flow", "title": "A focused investigation", "nodes": [{"id": "n0", "label": "Check sources/units", "x": 0, "y": 0}, {"id": "n1", "label": "Find slow frames", "x": 310, "y": 0}, {"id": "n2", "label": "Select short range", "x": 0, "y": 100}, {"id": "n3", "label": "Inspect one domain", "x": 310, "y": 100}, {"id": "n4", "label": "Compare good case", "x": 0, "y": 200}, {"id": "n5", "label": "Evidence + limits", "x": 310, "y": 200}], "edges": [{"from": "n0", "to": "n1"}, {"from": "n1", "to": "n2"}, {"from": "n2", "to": "n3"}, {"from": "n3", "to": "n4"}, {"from": "n4", "to": "n5"}]}
+{
+  "type": "flow",
+  "title": "A focused investigation",
+  "nodes": [
+    {
+      "id": "n0",
+      "label": "Check sources/units",
+      "x": 0,
+      "y": 0
+    },
+    {
+      "id": "n1",
+      "label": "Find slow frames",
+      "x": 310,
+      "y": 0
+    },
+    {
+      "id": "n2",
+      "label": "Select short range",
+      "x": 310,
+      "y": 140
+    },
+    {
+      "id": "n3",
+      "label": "Inspect one domain",
+      "x": 0,
+      "y": 140
+    },
+    {
+      "id": "n4",
+      "label": "Compare good case",
+      "x": 0,
+      "y": 280
+    },
+    {
+      "id": "n5",
+      "label": "Evidence + limits",
+      "x": 310,
+      "y": 280
+    }
+  ],
+  "edges": [
+    {
+      "to": "n1",
+      "from": "n0"
+    },
+    {
+      "to": "n2",
+      "from": "n1"
+    },
+    {
+      "to": "n3",
+      "from": "n2"
+    },
+    {
+      "to": "n4",
+      "from": "n3"
+    },
+    {
+      "to": "n5",
+      "from": "n4"
+    }
+  ],
+  "description": "Follow the arrows in order; check sources and finalization before interpreting data. This diagram contains no measurements from your recording."
+}
 ```

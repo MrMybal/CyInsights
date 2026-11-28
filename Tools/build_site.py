@@ -80,6 +80,9 @@ def build(output, skip_docs=False):
         if key.startswith('DOWNLOAD:'):
             asset = key[9:]
             asset_tag = asset_tags.get(asset, tag)
+            if asset in {'Windows-x64-Setup.exe','Windows-x64-Portable.zip'}:
+                suffix='setup.exe' if asset.endswith('Setup.exe') else 'portable.zip'
+                return 'https://github.com/MrMybal/CyInsights/releases/download/'+asset_tag+'/CyInsights-'+asset_tag.removeprefix('v')+'-win-x64-'+suffix
             return 'https://github.com/MrMybal/CyInsights/releases/download/' + asset_tag + '/CyInsights-' + asset_tag + '-' + asset
         return {'VERSION': version, 'STYLE': 'site-assets/' + css_name,
                 'SCRIPT': 'site-assets/' + js_name, 'RELEASE': release}[key]

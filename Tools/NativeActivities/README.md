@@ -1,6 +1,6 @@
 # Installed Unreal activity reader
 
-**[Documentation](https://mrmybal.github.io/CyInsights/#/en/activities)** · [Documentation en français](https://mrmybal.github.io/CyInsights/#/fr/activities)
+**[Documentation](https://mrmybal.github.io/CyInsights/Documentation.html#/en/activities)** · [Documentation en français](https://mrmybal.github.io/CyInsights/Documentation.html#/fr/activities)
 
 This optional, MIT-licensed adapter reads native network, file, asset loading,
 LLM and allocation summary providers from a licensed **installed** Unreal

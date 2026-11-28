@@ -1,90 +1,61 @@
-# GitHub updates
+# Application updates
 
-The Windows application and CyInsightOVR check the public releases of
-`MrMybal/CyInsights`. Open **Help > Updates** on Windows or **Updates** in the
-Quest panel. Automatic checks run at most once a day and can be disabled there.
-Checks and downloads run independently of analysis, rendering and metric polling.
-Updates are installed only after the user selects the install action.
+Windows installed and portable updates are delegated to the local **CyInstaller
+0.1.0**, revision `410d520`. Open **Help > Updates** to check, configure automatic
+checks or select a channel. Stable is the default; Beta explicitly includes
+prereleases. Every copy uses its own `_cyinstall/` engine.
 
-## Stable releases only
+## Install, update, restart
 
-Drafts and all prereleases are excluded. A tag containing `-alpha`, `-beta`,
-`-rc` or another prerelease suffix is rejected even if its GitHub prerelease flag
-was accidentally cleared. A newer stable version is required; older releases
-are not offered. A stable final release can replace an installed alpha with the
-same numeric version. For example, `0.2.2` can update `0.2.2-alpha.1`, while
-`0.2.1` cannot.
+Use the complete offline Setup EXE for installation, or the complete
+`*-win-x64-portable.zip` for portable use. `*-portable-payload.zip` is for the
+updater and cannot replace that user archive. CyInstaller creates its receipts.
+The native window supports Update/Later/Skip. Opening it leaves CyInsights
+running; accepted updates request normal closure and save capture paths/layout.
+An active capture or analysis prevents closure. Relaunch restores existing
+capture paths and consumes `--cy-updated-from`; startup/confirm supports rollback
+after unsuccessful initialization. Network/integrity errors remain visible.
 
-The `0.2.2-alpha` builds are therefore intentionally not offered
-by this updater. Installing the updater for the first time remains a manual
-installation. This feature does not convert existing alpha releases into stable
-ones or publish a stable release automatically.
+## GitHub mode and migration
 
-## Download and installation
+The manifest explicitly selects `signing.mode: github`: the configured repository,
+HTTPS and SHA-256 provide distribution and integrity checks. No Ed25519 publisher
+signature, key, external signature verifier or signing workflow is used. This
+does not claim Windows Authenticode signing. Online assets must remain readable
+without authentication; no GitHub token is included in the application.
 
-Metadata comes from GitHub's HTTPS API. Product names and asset URLs are pinned
-to this repository and the chosen tag. Redirects are limited to GitHub's HTTPS
-download hosts. Asset size and GitHub's SHA-256 digest are verified before use.
-Invalid downloads are not installed. Rate limits, missing packages, unavailable
-network and cancellation are reported in the update panel.
+Published versions through Alpha 7 used the former updater. Migrate using a
+trusted new offline Setup in an empty folder. Installed configuration stays in
+`%LOCALAPPDATA%/CyInsights`. Back it up with both apps closed before switching.
+The default destination remains Programs/CyInsights-CyInstaller; choose another
+empty folder if occupied. Old NSIS files are not automatically removed.
 
-Windows downloads and prepares the complete ZIP in local application data.
-The portable edition stores preferences and update transactions in its adjacent
-`Data/` folder instead. Its `cyinsights-portable.txt` marker remains present when
-updating from the compatibility ZIP. The installed edition uses a writable
-per-user application folder; rerunning Setup also refreshes Windows installer
-metadata and the uninstaller's packaged-file list.
-Archive paths, duplicate names, symlinks and extraction bounds are checked before
-extraction through Windows' `tar.exe`. Every extracted file must match the
-package manifest. The bundled native `CyInsightsUpdater.exe` waits for the current
-process to close, verifies the prepared package again, backs up replaced files,
-and restarts CyInsights with its open capture paths. A failed file replacement
-rolls back replacements already made. Unlisted files, settings and captures are
-not removed. The application folder must be writable; other instances holding
-its executables open must be closed. A missing Windows `tar.exe` requires manual
-extraction instead. Backups and diagnostics remain in the update transaction
-directory under local application data.
+The locally prepared Alpha 8 adopted Ed25519. An Ed25519/root-trusted installation
+rejects a normal update to GitHub mode. Close it and back up the profile, then
+uninstall it through its trusted engine without deleting user data. The same
+application ID cannot be installed twice, even in different folders. Run the new
+offline Setup, verify the preserved profile and keep the old trusted recovery package.
+Do not weaken its policy, invent receipts or silently erase data.
 
-Quest keeps the installed standard/Vulkan variant. Before opening Android's
-installer it checks the package identity, increasing Android version code,
-release version, arm64 native libraries, variant and the same signing certificate
-as the installed APK. Android still verifies the APK and requires installation
-confirmation. The user may first need to permit CyInsightOVR to install updates.
-If Quest firmware does not expose the installer or its settings window, the panel
-reports that authorized ADB installation is needed. Installation does not erase
-application data or restart a game. Advanced collector bootstrapping after a
-headset reboot remains a separate requirement.
+## Portable copies
 
-## Publishing compatible packages
+Data stays in adjacent `Data/`, including preferences, native-reader cache,
+history and logs. The engine-generated portable receipt uses `install_dir: .`
+and relative paths; it is resolved against the executable's root, never cwd.
+Move the complete folder. The local updater changes only this copy and preserves
+Data during update and rollback. Other portable copies and installed settings
+remain separate. Older unmanaged ZIPs migrate by extracting the complete new
+ZIP separately and explicitly copying backed-up Data with both copies closed.
 
-1. Set the version in root `VERSION.json`. Increment `android_version_code` for
-   each distributed Android build. Both Windows resource versions and Android
-   build metadata are derived from this file.
-2. Build Windows with `build.cmd Release`; keep `CyInsightsUpdater.exe` alongside
-   `CyInsightsApp.exe` and `CyCaptureTool.exe`. Package all three with
-   `Tools/package_release.py` and the matching tag as `--version`.
-3. Build Quest with `Quest/CyInsightOVR/build.py` and optionally
-   `--experimental-vulkan-layer`. The versioned filenames already match the
-   updater. The bootstrap reads `cyinsightovr-build.json`; use
-   `-Variant vulkan -Install` to install the experimental variant.
-4. Publish the files as assets of the matching GitHub tag. Stable tags must be
-   `vMAJOR.MINOR.PATCH` or `MAJOR.MINOR.PATCH`, with `draft=false` and
-   `prerelease=false`. Alpha builds must remain marked as prereleases and are
-   never offered by the updater.
+## Quest
 
-Expected stable asset names (example version):
+CyInsightOVR keeps Android updates, Standard/Vulkan identity, increasing version
+code, SHA-256 and certificate continuity. Use the existing APK key; do not
+uninstall with data loss as a normal update. Windows CyInstaller does not install
+Android applications. No Linux application package is available.
 
-- `CyInsights-v1.2.3-Windows-x64-Update.zip`
-- `CyInsights-v1.2.3-Windows-x64-Portable.zip` (manual portable download)
-- `CyInsights-v1.2.3-Windows-x64-Setup.exe` (manual per-user installer)
-- `CyInsights-v1.2.3-Quest-Standard-arm64.apk`
-- `CyInsights-v1.2.3-Quest-Vulkan-arm64.apk`
+## Publishing
 
-Keep the original Android signing key private and backed up. Changing it prevents
-an in-place update of the existing package; uninstalling would lose application
-data. Never place that key in Git or a release. This updater does not supply an
-Authenticode certificate or an antivirus verdict for Windows binaries.
-
-Windows now selects the explicitly named `Windows-x64-Update.zip` payload, with
-a fallback to legacy `Windows-x64.zip` releases. Setup, Portable and Update
-packages are built together from the same source. Alpha tags remain excluded.
+See [local packaging](../Tools/CyInstaller/README.md). Publish the coherent set of
+Setup, installed/portable payloads, complete portable archive, engine, manifests,
+SDK/plugin archives, Quest APKs and SHA256SUMS. Generation and testing are local.

@@ -2,8 +2,10 @@
 import argparse
 from contextlib import contextmanager
 import hashlib
+from html import escape
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -86,7 +88,7 @@ def tooling():
     if not cli.is_file():
         npm=shutil.which('npm.cmd') or shutil.which('npm')
         subprocess.run([npm,'ci','--omit=peer','--ignore-scripts','--no-audit','--no-fund','--cache',str(WORK/'npm-cache')],cwd=DOC,check=True)
-    # The version number alone is insufficient: upstream snapshots share 0.1.0.
+    # Verify the installed compiler/reader against the exact reviewed snapshot.
     with tarfile.open(ROOT/'ThirdParty/CyDoc'/('cydoc-'+snapshot['version']+'.tgz')) as archive:
         for name in ['tools/build.mjs','dist/viewer.js','src/viewer.css','tools/api-import.mjs']:
             expected=archive.extractfile('package/'+name).read()
@@ -110,6 +112,12 @@ def build(output):
     shutil.copyfile(DOC/'host.js',data/'host.js')
     index=STAGE/'Documentation.html'
     text=index.read_text(encoding='utf-8')
+    text=text.replace('<html lang="fr">','<html lang="'+config['defaultLocale']+'">')
+    text=text.replace('<title>CyDoc — Documentation</title>','<title>'+escape(config['name'])+' — Documentation</title>')
+    text=re.sub(r'<meta name="description" content="[^"]*">',
+        '<meta name="description" content="CyInsights user manual: Windows analysis, Unreal capture and Quest guides in English and French.">',text)
+    text=text.replace('Activez JavaScript pour utiliser le lecteur de documentation CyDoc.',
+        'Enable JavaScript to read the CyInsights manual.')
     csp="default-src 'self' file: data: blob:; script-src 'self' file:; style-src 'self' 'unsafe-inline'; img-src 'self' file: data: blob:; connect-src 'none'; object-src 'none'; base-uri 'none'"
     text=text.replace('<meta charset="utf-8">','<meta charset="utf-8">\n  <meta http-equiv="Content-Security-Policy" content="'+csp+'">')
     text=text.replace('<script src="DocData/data.js"','<script src="DocData/host.js" defer></script>\n  <script src="DocData/data.js"')

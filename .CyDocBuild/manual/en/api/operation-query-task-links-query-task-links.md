@@ -4,7 +4,9 @@ title: query_task_links
 description: Recorded native lifecycle phases and paged task dependencies. Native task ID is required; CPU scope candidates have no such identity.
 section: Reference / Developer API
 parent: api-activities
-order: 100
+previous: operation-query-tasks-query-tasks
+next: operation-load-activities-load-activities
+order: 102
 kind: api
 symbol: query_task_links
 revision: 108e36e44471

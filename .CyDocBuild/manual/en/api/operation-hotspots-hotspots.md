@@ -4,7 +4,9 @@ title: hotspots
 description: Rank clipped inclusive/exclusive scope totals. Nested inclusive totals are not thread utilization.
 section: Reference / Developer API
 parent: api-timing
-order: 100
+previous: operation-list-functions-list-functions
+next: operation-histogram-histogram
+order: 104
 kind: api
 symbol: hotspots
 revision: 108e36e44471

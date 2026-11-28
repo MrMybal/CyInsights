@@ -4,7 +4,9 @@ title: pin_counter
 description: Show or hide one counter curve on the shared native timeline.
 section: Reference / Developer API
 parent: api-counters
-order: 100
+previous: operation-query-frame-stats-query-frame-stats
+next:
+order: 104
 kind: api
 symbol: pin_counter
 revision: 108e36e44471

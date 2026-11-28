@@ -2,10 +2,13 @@
 id: glossary
 title: Units, evidence and glossary
 description: Availability, clocks, subpasses and tile interpretation.
-section: Guides
+section: Reference / Help
 order: 23
 parent: reference
-revision: 97043b5f68a2
+revision: 4132c64e0691
+previous: shortcuts
+next: updates
+kind: guide
 ---
 
 | Term | Meaning |
@@ -43,5 +46,65 @@ EXAMPLE ONLY: colors and microseconds are illustrative, not live measurements. N
 Conceptual pipeline. Adjacent bars need not describe one execution frame.
 
 ```diagram
-{"type": "flow", "title": "Pipelined work and waits", "nodes": [{"id": "n0", "label": "Game frame N", "x": 0, "y": 0}, {"id": "n1", "label": "Render can lag", "x": 310, "y": 0}, {"id": "n2", "label": "GPU can lag again", "x": 0, "y": 100}, {"id": "n3", "label": "Wait is not work", "x": 310, "y": 100}, {"id": "n4", "label": "Check actual clocks", "x": 0, "y": 200}, {"id": "n5", "label": "Test the cause", "x": 310, "y": 200}], "edges": [{"from": "n0", "to": "n1"}, {"from": "n1", "to": "n2"}, {"from": "n2", "to": "n3"}, {"from": "n3", "to": "n4"}, {"from": "n4", "to": "n5"}]}
+{
+  "type": "flow",
+  "title": "Pipelined work and waits",
+  "nodes": [
+    {
+      "id": "n0",
+      "label": "Game frame N",
+      "x": 0,
+      "y": 0
+    },
+    {
+      "id": "n1",
+      "label": "Render can lag",
+      "x": 310,
+      "y": 0
+    },
+    {
+      "id": "n2",
+      "label": "GPU can lag again",
+      "x": 620,
+      "y": 0
+    },
+    {
+      "id": "n3",
+      "label": "Wait is not work",
+      "x": 0,
+      "y": 160
+    },
+    {
+      "id": "n4",
+      "label": "Check actual clocks",
+      "x": 310,
+      "y": 160
+    },
+    {
+      "id": "n5",
+      "label": "Test the cause",
+      "x": 620,
+      "y": 160
+    }
+  ],
+  "edges": [
+    {
+      "to": "n1",
+      "from": "n0"
+    },
+    {
+      "to": "n2",
+      "from": "n1"
+    },
+    {
+      "to": "n4",
+      "from": "n3"
+    },
+    {
+      "to": "n5",
+      "from": "n4"
+    }
+  ],
+  "description": "Top: work stages that may overlap across different frames. Bottom: the verification process. Arrows do not encode durations or exact frame alignment."
+}
 ```

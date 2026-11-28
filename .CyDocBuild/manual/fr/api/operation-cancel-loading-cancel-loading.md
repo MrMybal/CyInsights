@@ -4,7 +4,9 @@ title: cancel_loading
 description: Annuler le chargement d’un fournisseur sans modifier la capture d’origine. Cette action n’arrête pas un enregistrement et n’annule pas les commandes d’interface ; suivre get_state.
 section: Référence / API développeur
 parent: api-session
-order: 100
+previous: operation-focus-view-focus-view
+next: operation-get-analysis-guide-get-analysis-guide
+order: 105
 kind: api
 symbol: cancel_loading
 sourceRevision: 108e36e44471
@@ -14,7 +16,7 @@ Annuler le chargement d’un fournisseur sans modifier la capture d’origine. C
 
 ## Contrat d’appel {#call-contract}
 
-Appelez CyInsightsCli invoke OPERATION --pid PID --json JSON, le registre de l’assistant ou MCP natif. Le resultat contient les donnees de l’application. Utilisez job_start/job_result pour les resultats durables ; une action acceptee peut encore etre en cours.
+Appelez CyInsightsCli invoke OPERATION --pid PID --json JSON, le registre de l’assistant ou MCP natif. Le résultat contient les données de l’application. Utilisez job_start/job_result pour les résultats durables ; une action acceptée peut encore être en cours.
 
 Permissions : `appControl`
 
@@ -118,7 +120,7 @@ CyInsightsCli invoke cancel_loading --pid PID --params-file parameters.json
 
 ## Retour {#returns}
 
-`JSON` — Resultat natif structure. Les actions acceptees peuvent encore charger ; consulter get_state/capture_status. job_result fournit les sorties conservees des taches explicites.
+`JSON` — Résultat natif structuré. Les actions acceptées peuvent encore charger ; consultez get_state/capture_status. job_result fournit les sorties conservées des tâches explicites.
 
 ## Références {#references}
 

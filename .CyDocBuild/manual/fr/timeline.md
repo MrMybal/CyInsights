@@ -5,7 +5,10 @@ description: Déplacement, zoom, frames synchronisées et filtre temporel.
 section: Guides
 order: 4
 parent: desktop
-sourceRevision: ecda4e753dd0
+sourceRevision: bebaf0e34620
+previous: opening-traces
+next: frames
+kind: guide
 ---
 
 ## Naviguer {#navigate}
@@ -37,5 +40,69 @@ Vue réelle : frames, scopes et stages GPU disponibles partagent un axe. Trace d
 Commandes schématiques, pas une trace. Les règles partagent un axe.
 
 ```diagram
-{"type": "flow", "title": "Navigation et mesure", "nodes": [{"id": "n0", "label": "Glisser droit : déplacer", "x": 0, "y": 0}, {"id": "n1", "label": "Molette : zoom", "x": 310, "y": 0}, {"id": "n2", "label": "Règle fine : A vers B", "x": 0, "y": 100}, {"id": "n3", "label": "Lire la durée", "x": 310, "y": 100}, {"id": "n4", "label": "L’intervalle filtre", "x": 0, "y": 200}, {"id": "n5", "label": "F : cadrer la zone", "x": 310, "y": 200}], "edges": [{"from": "n0", "to": "n1"}, {"from": "n1", "to": "n2"}, {"from": "n2", "to": "n3"}, {"from": "n3", "to": "n4"}, {"from": "n4", "to": "n5"}]}
+{
+  "type": "flow",
+  "title": "Navigation et mesure",
+  "nodes": [
+    {
+      "id": "n0",
+      "label": "Glisser droit : déplacer",
+      "x": 0,
+      "y": 0
+    },
+    {
+      "id": "n1",
+      "label": "Molette : zoom",
+      "x": 310,
+      "y": 0
+    },
+    {
+      "id": "n2",
+      "label": "Règle fine : A vers B",
+      "x": 0,
+      "y": 140
+    },
+    {
+      "id": "n3",
+      "label": "Lire la durée",
+      "x": 310,
+      "y": 140
+    },
+    {
+      "id": "n4",
+      "label": "L’intervalle filtre",
+      "x": 310,
+      "y": 280
+    },
+    {
+      "id": "n5",
+      "label": "F : cadrer la zone",
+      "x": 0,
+      "y": 280
+    }
+  ],
+  "edges": [
+    {
+      "to": "n1",
+      "from": "n0"
+    },
+    {
+      "to": "n2",
+      "from": "n1"
+    },
+    {
+      "to": "n3",
+      "from": "n2"
+    },
+    {
+      "to": "n4",
+      "from": "n3"
+    },
+    {
+      "to": "n5",
+      "from": "n2"
+    }
+  ],
+  "description": "Déplacez et zoomez la vue, puis sélectionnez A–B sur la règle fine. L’intervalle sert aux mesures ; F le cadre sans modifier les données."
+}
 ```

@@ -5,7 +5,10 @@ description: Stages, HUD supplémentaire et plein écran approximatif.
 section: Guides
 order: 16
 parent: quest
-sourceRevision: 92bfae0c38f3
+sourceRevision: 9c9bc1336ef1
+previous: quest-counters
+next: tile-recording
+kind: guide
 ---
 
 GPU heatmap montre un snapshot. Heatmap overlay contrôle une surimpression de développement en direct, distincte des statistiques. Il faut APK Vulkan, cible débogable choisie, couche externe préparée, données Meta détaillées compatibles et réouverture du jeu après préparation.
@@ -34,5 +37,65 @@ EXEMPLE : couleurs et microsecondes illustratives, sans mesure live. Pas d’ide
 Composants complémentaires, avec prérequis et preuves distincts.
 
 ```diagram
-{"type": "flow", "title": "Sources et affichages Quest", "nodes": [{"id": "n0", "label": "Unreal : trace native", "x": 0, "y": 0}, {"id": "n1", "label": "OVR : service local", "x": 310, "y": 0}, {"id": "n2", "label": "Couche de jeu optionnelle", "x": 0, "y": 100}, {"id": "n3", "label": "Sources GPU Meta", "x": 310, "y": 100}, {"id": "n4", "label": "HUD / overlay de tuiles", "x": 0, "y": 200}, {"id": "n5", "label": "PC : capture/analyse", "x": 310, "y": 200}], "edges": [{"from": "n0", "to": "n1"}, {"from": "n1", "to": "n2"}, {"from": "n2", "to": "n3"}, {"from": "n3", "to": "n4"}, {"from": "n4", "to": "n5"}]}
+{
+  "type": "flow",
+  "title": "Sources et affichages Quest",
+  "nodes": [
+    {
+      "id": "n0",
+      "label": "Unreal : trace native",
+      "x": 0,
+      "y": 0
+    },
+    {
+      "id": "n1",
+      "label": "OVR : service local",
+      "x": 310,
+      "y": 140
+    },
+    {
+      "id": "n2",
+      "label": "Couche de jeu optionnelle",
+      "x": 0,
+      "y": 280
+    },
+    {
+      "id": "n3",
+      "label": "Sources GPU Meta",
+      "x": 0,
+      "y": 140
+    },
+    {
+      "id": "n4",
+      "label": "HUD / overlay de tuiles",
+      "x": 310,
+      "y": 280
+    },
+    {
+      "id": "n5",
+      "label": "PC : capture/analyse",
+      "x": 310,
+      "y": 0
+    }
+  ],
+  "edges": [
+    {
+      "to": "n5",
+      "from": "n0"
+    },
+    {
+      "to": "n1",
+      "from": "n3"
+    },
+    {
+      "to": "n4",
+      "from": "n1"
+    },
+    {
+      "to": "n4",
+      "from": "n2"
+    }
+  ],
+  "description": "La trace Unreal alimente l’analyse PC. Le service local reçoit les données GPU Meta ; la couche de jeu optionnelle ajoute ses données aux affichages compatibles. Ces voies ont des prérequis distincts."
+}
 ```

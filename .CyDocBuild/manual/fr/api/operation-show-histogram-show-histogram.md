@@ -4,7 +4,9 @@ title: show_histogram
 description: Ouvrir l’histogramme d’une fonction à côté de Timing, en suivant l’intervalle sélectionné.
 section: Référence / API développeur
 parent: api-timing
-order: 100
+previous: operation-detect-issues-detect-issues
+next: operation-publish-finding-publish-finding
+order: 107
 kind: api
 symbol: show_histogram
 sourceRevision: 108e36e44471
@@ -14,7 +16,7 @@ Ouvrir l’histogramme d’une fonction à côté de Timing, en suivant l’inte
 
 ## Contrat d’appel {#call-contract}
 
-Appelez CyInsightsCli invoke OPERATION --pid PID --json JSON, le registre de l’assistant ou MCP natif. Le resultat contient les donnees de l’application. Utilisez job_start/job_result pour les resultats durables ; une action acceptee peut encore etre en cours.
+Appelez CyInsightsCli invoke OPERATION --pid PID --json JSON, le registre de l’assistant ou MCP natif. Le résultat contient les données de l’application. Utilisez job_start/job_result pour les résultats durables ; une action acceptée peut encore être en cours.
 
 Permissions : `appControl`
 
@@ -106,7 +108,7 @@ CyInsightsCli invoke show_histogram --pid PID --params-file parameters.json
 
 ## Retour {#returns}
 
-`JSON` — Resultat natif structure. Les actions acceptees peuvent encore charger ; consulter get_state/capture_status. job_result fournit les sorties conservees des taches explicites.
+`JSON` — Résultat natif structuré. Les actions acceptées peuvent encore charger ; consultez get_state/capture_status. job_result fournit les sorties conservées des tâches explicites.
 
 ## Références {#references}
 

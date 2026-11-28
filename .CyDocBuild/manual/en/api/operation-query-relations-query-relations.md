@@ -4,7 +4,9 @@ title: query_relations
 description: Direct callers/callees from native recorded depth/containment, clipped to the interval. Reject ambiguous source nesting.
 section: Reference / Developer API
 parent: api-timing
-order: 100
+previous: operation-query-scopes-query-scopes
+next:
+order: 113
 kind: api
 symbol: query_relations
 revision: 108e36e44471

@@ -4,6 +4,8 @@ title: query_gpu
 description: Inspect the currently loaded optional Windows collector frame: commands, pipelines, shaders, resources. No texture/buffer bytes are returned; no fabricated Unreal identity or GPU duration. Quest uses native scopes and query_vulkan_passes.
 section: Reference / Developer API
 parent: api-gpu
+previous: api-gpu
+next: operation-query-vulkan-passes-query-vulkan-passes
 order: 100
 kind: api
 symbol: query_gpu

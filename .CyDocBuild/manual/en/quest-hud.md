@@ -5,10 +5,43 @@ description: Independent destinations, live apply and nine positions.
 section: Guides
 order: 14
 parent: quest
-revision: 4e325ce604e9
+revision: eb844af0761f
+previous: quest-setup
+next: quest-counters
+kind: guide
 ---
 
 Open Display & HUD > Graphs & HUD.
+
+
+## Show a first HUD {#first-hud}
+
+Goal: display one available metric in the game. Complete [Quest setup](doc:quest-setup), including HUD authorization. Begin with an ordinary available system metric; custom draw/triangle metrics require the Vulkan target setup.
+
+```steps
+{
+  "items": [
+    {
+      "title": "Choose one metric",
+      "body": "Open **Display & HUD > Graphs & HUD**. Find a row with fresh values.",
+      "result": "The metric has a known unit and updates in Overview.",
+      "troubleshooting": "If the source is missing or stale, inspect **Connection** before selecting a display."
+    },
+    {
+      "title": "Choose its destination",
+      "body": "Select **HUD graph**, **HUD value**, or both. Overview alone is for the configuration app.",
+      "result": "The chosen row requests the intended in-game destination.",
+      "troubleshooting": "Use the destination table below to check the selection."
+    },
+    {
+      "title": "Apply and check the game",
+      "body": "Choose **Start HUD** or **Apply HUD**, return to the intended scene and keep the headset awake.",
+      "result": "The selected curve/value is visible and updates. Configuration remains available.",
+      "troubleshooting": "Follow [No HUD](doc:troubleshooting#quest-is-stuck-or-no-hud) or [No draw graph](doc:troubleshooting#no-draw-triangle-graph) for the actual symptom."
+    }
+  ]
+}
+```
 
 | Column | Destination |
 | --- | --- |
@@ -30,5 +63,77 @@ Native Meta values use its installed HUD. Extra raw GPU/geometry metrics use the
 Graph/text flags are independent. Overview alone never requests an in-game graph.
 
 ```diagram
-{"type": "flow", "title": "Choose each destination", "nodes": [{"id": "n0", "label": "Find metric row", "x": 0, "y": 0}, {"id": "n1", "label": "HUD graph: curve", "x": 310, "y": 0}, {"id": "n2", "label": "HUD value: text", "x": 0, "y": 100}, {"id": "n3", "label": "Overview: app only", "x": 310, "y": 100}, {"id": "n4", "label": "Start / Apply HUD", "x": 0, "y": 200}, {"id": "n5", "label": "Check source/display", "x": 310, "y": 200}], "edges": [{"from": "n0", "to": "n1"}, {"from": "n1", "to": "n2"}, {"from": "n2", "to": "n3"}, {"from": "n3", "to": "n4"}, {"from": "n4", "to": "n5"}]}
+{
+  "type": "flow",
+  "title": "Choose each destination",
+  "nodes": [
+    {
+      "id": "n0",
+      "label": "Find metric row",
+      "x": 310,
+      "y": 0
+    },
+    {
+      "id": "n1",
+      "label": "HUD graph: curve",
+      "x": 0,
+      "y": 140
+    },
+    {
+      "id": "n2",
+      "label": "HUD value: text",
+      "x": 310,
+      "y": 140
+    },
+    {
+      "id": "n3",
+      "label": "Overview: app only",
+      "x": 620,
+      "y": 140
+    },
+    {
+      "id": "n4",
+      "label": "Start / Apply HUD",
+      "x": 310,
+      "y": 300
+    },
+    {
+      "id": "n5",
+      "label": "Check source/display",
+      "x": 310,
+      "y": 430
+    }
+  ],
+  "edges": [
+    {
+      "to": "n1",
+      "from": "n0"
+    },
+    {
+      "to": "n2",
+      "from": "n0"
+    },
+    {
+      "to": "n3",
+      "from": "n0"
+    },
+    {
+      "to": "n4",
+      "from": "n1"
+    },
+    {
+      "to": "n4",
+      "from": "n2"
+    },
+    {
+      "to": "n5",
+      "from": "n3"
+    },
+    {
+      "to": "n5",
+      "from": "n4"
+    }
+  ],
+  "description": "Graph, value and Overview are independent choices. Start / Apply HUD applies the in-game choices; Overview displays only in the configuration app."
+}
 ```

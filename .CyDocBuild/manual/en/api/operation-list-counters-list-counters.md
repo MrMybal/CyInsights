@@ -4,6 +4,8 @@ title: list_counters
 description: Discover native counters, Meta metrics and frame statistics, types, units and availability reasons.
 section: Reference / Developer API
 parent: api-counters
+previous: api-counters
+next: operation-load-counters-load-counters
 order: 100
 kind: api
 symbol: list_counters

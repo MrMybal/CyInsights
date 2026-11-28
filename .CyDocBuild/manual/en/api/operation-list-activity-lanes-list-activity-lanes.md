@@ -4,7 +4,9 @@ title: list_activity_lanes
 description: Discover recorded provider lanes, units and event counts.
 section: Reference / Developer API
 parent: api-activities
-order: 100
+previous: operation-load-activities-load-activities
+next: operation-query-activities-query-activities
+order: 104
 kind: api
 symbol: list_activity_lanes
 revision: 108e36e44471

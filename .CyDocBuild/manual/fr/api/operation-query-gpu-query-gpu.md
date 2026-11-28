@@ -4,6 +4,8 @@ title: query_gpu
 description: Examiner la frame chargée du collecteur Windows optionnel : commandes, pipelines, shaders et ressources. Aucun contenu d’image ou de tampon n’est renvoyé ; les identités Unreal et les durées GPU ne sont pas inventées. Sur Quest, utiliser les scopes natifs et query_vulkan_passes.
 section: Référence / API développeur
 parent: api-gpu
+previous: api-gpu
+next: operation-query-vulkan-passes-query-vulkan-passes
 order: 100
 kind: api
 symbol: query_gpu
@@ -14,7 +16,7 @@ Examiner la frame chargée du collecteur Windows optionnel : commandes, pipeline
 
 ## Contrat d’appel {#call-contract}
 
-Appelez CyInsightsCli invoke OPERATION --pid PID --json JSON, le registre de l’assistant ou MCP natif. Le resultat contient les donnees de l’application. Utilisez job_start/job_result pour les resultats durables ; une action acceptee peut encore etre en cours.
+Appelez CyInsightsCli invoke OPERATION --pid PID --json JSON, le registre de l’assistant ou MCP natif. Le résultat contient les données de l’application. Utilisez job_start/job_result pour les résultats durables ; une action acceptée peut encore être en cours.
 
 Permissions : Lecture seule ; aucune permission supplémentaire pour cette opération.
 
@@ -170,7 +172,7 @@ CyInsightsCli invoke query_gpu --pid PID --params-file parameters.json
 
 ## Retour {#returns}
 
-`JSON` — Resultat natif structure. Les actions acceptees peuvent encore charger ; consulter get_state/capture_status. job_result fournit les sorties conservees des taches explicites.
+`JSON` — Résultat natif structuré. Les actions acceptées peuvent encore charger ; consultez get_state/capture_status. job_result fournit les sorties conservées des tâches explicites.
 
 ## Références {#references}
 

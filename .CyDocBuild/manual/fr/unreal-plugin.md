@@ -5,7 +5,10 @@ description: Installer les sources pour le bon build et connecter la capture.
 section: Guides
 order: 2
 parent: capture
-sourceRevision: 7d53a4ed6140
+sourceRevision: 80992e830c07
+previous: capture
+next: profiles
+kind: guide
 ---
 
 Copier les sources du plugin CyInsights dans Plugins du projet, l'activer et recompiler pour le moteur/la plateforme. Le plugin est CyInsights ; son collecteur Windows interne optionnel ne nécessite pas l'application CyGPUInspector séparée.
@@ -26,5 +29,69 @@ En cas d'échec, vérifier jeu lancé, service autorisé dans ce build, IP et r�
 Schéma de parcours. Seules les sources enregistrées sont analysables.
 
 ```diagram
-{"type": "flow", "title": "De la capture à l’analyse", "nodes": [{"id": "n0", "label": "Choisir les sources", "x": 0, "y": 0}, {"id": "n1", "label": "Enregistrer la cible", "x": 310, "y": 0}, {"id": "n2", "label": "Arrêter et finaliser", "x": 0, "y": 100}, {"id": "n3", "label": "Ouvrir le conteneur", "x": 310, "y": 100}, {"id": "n4", "label": "Charger les fournisseurs", "x": 0, "y": 200}, {"id": "n5", "label": "Sélectionner et examiner", "x": 310, "y": 200}], "edges": [{"from": "n0", "to": "n1"}, {"from": "n1", "to": "n2"}, {"from": "n2", "to": "n3"}, {"from": "n3", "to": "n4"}, {"from": "n4", "to": "n5"}]}
+{
+  "type": "flow",
+  "title": "De la capture à l’analyse",
+  "nodes": [
+    {
+      "id": "n0",
+      "label": "Choisir les sources",
+      "x": 0,
+      "y": 0
+    },
+    {
+      "id": "n1",
+      "label": "Enregistrer la cible",
+      "x": 310,
+      "y": 0
+    },
+    {
+      "id": "n2",
+      "label": "Arrêter et finaliser",
+      "x": 310,
+      "y": 140
+    },
+    {
+      "id": "n3",
+      "label": "Ouvrir le conteneur",
+      "x": 0,
+      "y": 140
+    },
+    {
+      "id": "n4",
+      "label": "Charger les fournisseurs",
+      "x": 0,
+      "y": 280
+    },
+    {
+      "id": "n5",
+      "label": "Sélectionner et examiner",
+      "x": 310,
+      "y": 280
+    }
+  ],
+  "edges": [
+    {
+      "to": "n1",
+      "from": "n0"
+    },
+    {
+      "to": "n2",
+      "from": "n1"
+    },
+    {
+      "to": "n3",
+      "from": "n2"
+    },
+    {
+      "to": "n4",
+      "from": "n3"
+    },
+    {
+      "to": "n5",
+      "from": "n4"
+    }
+  ],
+  "description": "Suivez les flèches dans l’ordre ; vérifiez les sources et la finalisation avant d’interpréter les données. Ce schéma ne contient aucune mesure de votre capture."
+}
 ```

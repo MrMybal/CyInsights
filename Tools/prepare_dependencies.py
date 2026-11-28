@@ -39,7 +39,7 @@ def main():
             errors.append('CyMCPSDK/'+name)
     if errors:
         raise SystemExit('Dependency snapshot differs from its hash manifest:\n' + '\n'.join(errors))
-    print(f"Verified {len(lock['sha256'])} core dependency files and {len(cyui)} pinned CyUI files and {len(sdk)} CyMCPSDK source files. No external checkout or binary copy required.")
+    print(f"Verified {len(lock['sha256'])} core dependency files and {len(cyui)} pinned CyUI files and {len(sdk)} CyMCPSDK source files. Versioned sources verified; HTTP compilation additionally requires host libcurl development files.")
 
 if __name__ == '__main__':
     main()

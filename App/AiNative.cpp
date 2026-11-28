@@ -142,12 +142,20 @@ std::shared_ptr<const cymcp::Registry> NativeAi::Tools()const{return options.com
 void NativeAi::Start(uint64_t document){
     if(http_)return;transport_=cymcp::Cancellation{};token_=RequiresToken()?cymcp::random_token():std::string();cymcp::McpServerOptions mo;mo.resources=resources;mo.cache_ttl=std::chrono::seconds(options.cache_seconds);mo.performance=performance;if(options.notifications)mo.changes=changes;
     mcp_=std::make_unique<cymcp::McpServer>(*Tools(),"CyInsights",mo);
-    auto endpoint=[this](const J& p,const cymcp::CallContext& input){auto c=input;c.principal="local";c.cancellation.ancestors.push_back(lifetime_.flag);c.cancellation.ancestors.push_back(transport_.flag);if(!p.contains("jsonrpc")&&p.value("method","")=="invoke")return Invoke(p.at("name"),p.value("arguments",J::object()),c);return p.contains("jsonrpc")?mcp_->handle(p,c):cymcp::dispatch_app(*registry,p,c);};
-    // SDK transport always binds 127.0.0.1. Free/Local controlled require no token.
+    auto context=[this](const cymcp::CallContext& input){auto c=input;c.principal="local";c.cancellation.ancestors.push_back(lifetime_.flag);c.cancellation.ancestors.push_back(transport_.flag);return c;};
+    auto sdk_endpoint=[this,context](const J& p,const cymcp::CallContext& input){auto c=context(input);if(!p.contains("jsonrpc")&&p.value("method","")=="invoke")return Invoke(p.at("name"),p.value("arguments",J::object()),c);return cymcp::dispatch_app(*registry,p,c);};
+    cymcp::LocalMcpEndpoint identity;identity.name="CyInsights";identity.version=cymcp::version;
+    // HTTP workers read listener snapshots, never mutable UI/profile settings.
+    // A profile change restarts HTTP, so the advertised token policy stays exact.
+    identity.requires_token=[required=RequiresToken()]{return required;};
+    identity.enabled=[transport=transport_]{return !transport.cancelled();};
+    identity.handler=[this,context](const J& p,const cymcp::CallContext& input){return mcp_->handle(p,context(input));};
+    // /v1 keeps its original profile-based authentication and SDK command handler.
+    // The separate MCP handler/auth setting cannot unlock /v1 as a side effect.
     std::unique_ptr<cymcp::LocalHttpServer> server;
-    if(RequiresToken())server=std::make_unique<cymcp::LocalHttpServer>(token_,endpoint);
-    else server=std::make_unique<cymcp::LocalHttpServer>(cymcp::LocalHttpServer::UnauthenticatedLoopback{},endpoint);
-    auto port=server->start();connection_={{"sdkVersion",cymcp::version},{"pid",GetCurrentProcessId()},{"document",document},{"url","http://127.0.0.1:"+std::to_string(port)+"/mcp"},{"accessProfile",NativeAccessProfileName(options.access_profile)},{"requiresToken",RequiresToken()},{"controlledOperations",ControlsOperations()}};
+    if(RequiresToken())server=std::make_unique<cymcp::LocalHttpServer>(token_,sdk_endpoint,4,cymcp::provider_message_limit,identity);
+    else server=std::make_unique<cymcp::LocalHttpServer>(cymcp::LocalHttpServer::UnauthenticatedLoopback{},sdk_endpoint,4,cymcp::provider_message_limit,identity);
+    auto port=server->start();auto base="http://127.0.0.1:"+std::to_string(port);connection_={{"sdkVersion",cymcp::version},{"pid",GetCurrentProcessId()},{"document",document},{"url",base+"/mcp"},{"discoveryUrl",base+"/.well-known/cymcp"},{"serverName","CyInsights"},{"serverVersion",cymcp::version},{"accessProfile",NativeAccessProfileName(options.access_profile)},{"requiresToken",RequiresToken()},{"controlledOperations",ControlsOperations()}};
     if(RequiresToken())connection_["token"]=token_;
     connection_path_=directory_/("connection-"+std::to_string(GetCurrentProcessId())+".json");WritePrivateJson(connection_path_,connection_);http_=std::move(server);
 }
