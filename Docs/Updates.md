@@ -24,11 +24,9 @@ signature, key, external signature verifier or signing workflow is used. This
 does not claim Windows Authenticode signing. Online assets must remain readable
 without authentication; no GitHub token is included in the application.
 
-Published versions through Alpha 7 used the former updater. Migrate using a
-trusted new offline Setup in an empty folder. Installed configuration stays in
-`%LOCALAPPDATA%/CyInsights`. Back it up with both apps closed before switching.
-The default destination remains Programs/CyInsights-CyInstaller; choose another
-empty folder if occupied. Old NSIS files are not automatically removed.
+Published releases through Alpha 7 use the former updater. Back up the installed profile in LocalAppData/CyInsights with all copies closed. The default is now LocalAppData/Programs/CyInsights; the parent is unchanged and you can choose another writable, empty folder. If the chosen destination contains a legacy installation, use its verified uninstall procedure first and check that the destination is available. Setup refuses occupied folders before legacy actions. Do not remove unidentified user files or add a suffix to bypass that check.
+
+An existing managed installation in CyInsights-CyInstaller stays in that folder. Changing the default or installing an ordinary update does not move it. To relocate it, close the app, back up its profile outside the installation, record its installer options and Help > Updates preferences, then use its own `_cyinstall/cyinstall.exe uninstall` **without --clean**. Run the corrected Setup, restore those choices and verify the preserved profile and capture paths. Keep the backup until verification. Do not rename the installed folder or edit receipts/registry entries. This packaging correction retains Alpha 9 and its validated application binaries; a normal version check will not offer a newer application version.
 
 The locally prepared Alpha 8 adopted Ed25519. An Ed25519/root-trusted installation
 rejects a normal update to GitHub mode. Close it and back up the profile, then

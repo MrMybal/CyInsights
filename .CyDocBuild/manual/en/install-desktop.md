@@ -5,7 +5,7 @@ description: Windows installer, portable archive and explicit engine registratio
 section: Guides
 order: 1
 parent: desktop
-revision: e39a3f906cca
+revision: 8fa39feef289
 previous: desktop
 next: opening-traces
 kind: guide
@@ -15,7 +15,7 @@ The desktop product targets Windows x64; Android recordings are analyzed on the 
 
 ## Choose an edition {#choose-edition}
 
-Use the trusted offline Setup EXE for a managed per-user installation with CyInstaller. Choose a new empty destination; the default is `%LOCALAPPDATA%/Programs/CyInsights-CyInstaller`. Close CyInsights and capture tools first. Keep the packaged `cyinstall.exe` and `cyinstall-ui.exe` with the application. See [Updates](doc:updates) for stable/Beta selection, repair and migration from the former installer.
+Use the trusted offline Setup EXE for a managed per-user installation with CyInstaller. The destination remains editable; choose any empty folder you can write to. The default is `%LOCALAPPDATA%/Programs/CyInsights`. Close CyInsights and capture tools first. Keep the packaged `cyinstall.exe` and `cyinstall-ui.exe` with the application. See [Updates](doc:updates) for stable/Beta selection, repair and migration from the former installer.
 
 For the Portable ZIP, extract the complete archive into a writable folder and run `CyInsightsApp.exe`. Keep all packaged helper tools, `Documentation/`, license notices and `cyinsights-portable.txt`. The complete CyInstaller Portable ZIP includes its local updater. Use **Help > Updates** after extraction or moving the complete folder; `Data/` is preserved. See [migration](doc:updates#migration) for older copies and trust policies.
 

@@ -5,7 +5,7 @@ description: Installateur Windows, archive portable et ajout explicite du moteur
 section: Guides
 order: 1
 parent: desktop
-sourceRevision: e39a3f906cca
+sourceRevision: 8fa39feef289
 previous: desktop
 next: opening-traces
 kind: guide
@@ -15,7 +15,7 @@ Le produit PC cible Windows x64 ; les traces Android sont analysées sur PC. Les
 
 ## Choisir une édition {#choose-edition}
 
-Utilisez l’EXE Setup hors ligne de confiance pour une installation par utilisateur gérée par CyInstaller. Choisissez un nouveau dossier vide ; la destination par défaut est `%LOCALAPPDATA%/Programs/CyInsights-CyInstaller`. Fermez d’abord CyInsights et les outils de capture. Gardez `cyinstall.exe` et `cyinstall-ui.exe` avec l’application. Voir [Mises à jour](doc:updates) pour les canaux stable/Beta, la réparation et la migration de l’ancien installateur.
+Utilisez l’EXE Setup hors ligne de confiance pour une installation par utilisateur gérée par CyInstaller. L’emplacement reste modifiable : choisissez un dossier vide où vous avez les droits nécessaires. La destination par défaut est `%LOCALAPPDATA%/Programs/CyInsights`. Fermez d’abord CyInsights et les outils de capture. Gardez `cyinstall.exe` et `cyinstall-ui.exe` avec l’application. Voir [Mises à jour](doc:updates) pour les canaux stable/Beta, la réparation et la migration de l’ancien installateur.
 
 Pour le ZIP portable, extrayez toute l’archive dans un dossier accessible en écriture et lancez `CyInsightsApp.exe`. Gardez les outils fournis, `Documentation/`, les notices et `cyinsights-portable.txt`. Le ZIP portable CyInstaller complet contient son updater local. Utilisez **Help > Updates** après extraction ou déplacement du dossier complet ; `Data/` est préservé. Voir la [migration](doc:updates#migration) pour les anciennes copies et politiques de confiance.
 

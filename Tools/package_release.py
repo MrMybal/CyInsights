@@ -66,6 +66,7 @@ def main():
     parser.add_argument('--require-signed', action='store_true', help='Reject unsigned, untrusted or untimestamped product binaries')
     parser.add_argument('--cyinstaller',type=Path,required=True,help='SHA-256-pinned official cyinstall.exe, with its matching UI beside it')
     parser.add_argument('--previous',type=Path,help='Previous compatible CyInstaller update.json; enforces identity and increasing version')
+    parser.add_argument('--reuse-binaries-from',type=Path,help='Validated previous Windows payload ZIP; verify identical executables and retain their source provenance')
     args = parser.parse_args()
     if not args.version or any(c not in 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-' for c in args.version):
         raise SystemExit('Invalid version label')
@@ -79,6 +80,19 @@ def main():
     output.mkdir(parents=True, exist_ok=True)
     tracked = [p for p in git('ls-files', '--cached', '--others', '--exclude-standard', '-z').decode().split('\0') if p and (ROOT/p).is_file()]
     app = {}
+    binary_commit=git('rev-parse','HEAD').decode().strip()
+    binary_dirty=bool(git('status','--porcelain'))
+    if args.reuse_binaries_from:
+        with ZipFile(args.reuse_binaries_from) as prior:
+            previous_build=json.loads(prior.read('release-manifest.json'))
+            if previous_build['version']!=args.version or previous_build['source_dirty'] or not re.fullmatch(r'[a-f0-9]{40}',previous_build['source_commit']):
+                raise SystemExit('Reused binaries need a clean, version-matched source provenance')
+            for name in ('CyInsightsApp.exe','CyInsightsCli.exe','CyCaptureTool.exe'):
+                data=(binaries/name).read_bytes()
+                if data!=prior.read(name) or hashlib.sha256(data).hexdigest()!=previous_build['files'][name]:
+                    raise SystemExit('Validated executable changed: '+name)
+            binary_commit=previous_build['source_commit']
+            binary_dirty=False
     signatures = windows_signatures(binaries, args.require_signed)
     for name in ('CyInsightsApp.exe', 'CyInsightsCli.exe', 'CyCaptureTool.exe'):
         data = (binaries/name).read_bytes()
@@ -132,8 +146,10 @@ def main():
         'See Documentation/Documentation.html and the matching release sources for licensing and native readers.\n'
     ).encode()
     app['release-manifest.json'] = json.dumps({
-        'version': args.version, 'source_commit': git('rev-parse', 'HEAD').decode().strip(),
-        'source_dirty': bool(git('status','--porcelain')), 'distribution': 'windows-cyinstaller-payload',
+        'version': args.version, 'source_commit': binary_commit,
+        'source_dirty': binary_dirty,
+        'packaging_commit': git('rev-parse','HEAD').decode().strip(),
+        'packaging_dirty': bool(git('status','--porcelain')), 'distribution': 'windows-cyinstaller-payload',
         'signed': signatures['signed'], 'signature_report': 'windows-signatures.json',
         'antivirus_verdict': 'not_established_by_signature_or_build_provenance',
         'native_readers': 'automatic local preparation at launch with licensed Unreal and VS C++ tools',

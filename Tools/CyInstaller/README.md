@@ -19,6 +19,14 @@ python Tools/prepare_installer.py --archive <download-folder>/cyinstall-win-x64.
 python Tools/package_release.py --binaries bin/Release --output build/release --version v0.2.2-alpha.9 --cyinstaller build/packaging-tools/CyInstaller/cyinstall.exe
 ```
 
+For a packaging-only correction, reuse validated executables without recompiling:
+
+```powershell
+python Tools/package_release.py --binaries bin/Release-0.2.2-alpha.9 --output build/corrected-release --version v0.2.2-alpha.9 --cyinstaller build/Release-0.2.2-alpha.9/engine/cyinstall.exe --reuse-binaries-from <validated-release>/CyInsights-0.2.2-alpha.9-win-x64.zip
+```
+
+The reuse option verifies the three executables against the original payload and its clean provenance. `source_commit` records the compiled source; `packaging_commit` records this packaging revision. Retain the application version when its binaries do not change.
+
 The packager verifies both engine executables before running them. Do not pass
 `--key` or generate a key. Use `--previous` only with a compatible CyInstaller
 update manifest of the same application and trust policy. Old NSIS manifests and
@@ -39,10 +47,9 @@ Portable settings/readers/history/logs stay under adjacent `Data/`, declared in
 their own `_cyinstall` engine. Portable receipts are engine-generated, relative
 to the copy, and remain usable after moving it. Never synthesize a receipt.
 
-Published releases through Alpha 7 used the legacy updater. Install the new
-trusted offline Setup into a fresh empty folder, or extract the new complete
-Portable ZIP into a distinct folder and explicitly copy backed-up Data with
-both copies closed. Original recordings stay where they are.
+Published releases through Alpha 7 use the former updater. Back up the installed profile in LocalAppData/CyInsights with all copies closed. The default is now LocalAppData/Programs/CyInsights; the parent is unchanged and you can choose another writable, empty folder. If the chosen destination contains a legacy installation, use its verified uninstall procedure first and check that the destination is available. Setup refuses occupied folders before legacy actions. Do not remove unidentified user files or add a suffix to bypass that check.
+
+An existing managed installation in CyInsights-CyInstaller stays in that folder. Changing the default or installing an ordinary update does not move it. To relocate it, close the app, back up its profile outside the installation, record its installer options and Help > Updates preferences, then use its own `_cyinstall/cyinstall.exe uninstall` **without --clean**. Run the corrected Setup, restore those choices and verify the preserved profile and capture paths. Keep the backup until verification. Do not rename the installed folder or edit receipts/registry entries. This packaging correction retains Alpha 9 and its validated application binaries; a normal version check will not offer a newer application version.
 
 The locally prepared Alpha 8 pins Ed25519. Such a copy, and any installation
 that has adopted Ed25519/root trust, refuses an ordinary downgrade to GitHub
@@ -50,8 +57,7 @@ mode. Keep its trusted recovery package. Close the application, back up the
 profile and uninstall through its trusted engine while preserving user data.
 Then install the new offline Setup and verify the profile. CyInstaller refuses
 a second installed copy with the same app ID, even in a different folder.
-Do not bypass the policy or replace its receipts. The default installed path is
-unchanged; a fresh alternate folder can be chosen when that path is occupied.
+Do not bypass the policy or replace its receipts. Free an occupied destination through the verified old uninstall procedure before running Setup.
 
 ## Lifecycle and verification
 

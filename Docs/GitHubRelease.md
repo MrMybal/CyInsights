@@ -3,8 +3,10 @@
 ## Installation Windows et édition portable
 
 Le Setup hors ligne `CyInsights-<version>-win-x64-setup.exe` est généré par CyInstaller.
-Il installe dans un dossier vide distinct des anciennes installations NSIS et
-réutilise le profil installé existant sans déplacer les captures. Le ZIP
+Il propose `%LOCALAPPDATA%/Programs/CyInsights`, avec un emplacement personnalisé
+possible. La destination doit être vide ; si elle est occupée, sauvegardez le
+profil et suivez la désinstallation ancienne vérifiée avant Setup. Le profil
+installé reste conservé sans déplacer les captures. Voir [la migration](Updates.md). Le ZIP
 `CyInsights-<version>-win-x64-portable.zip` reste autonome, avec son marqueur
 portable et son dossier Data, préservé par son propre moteur de mise à jour.
 

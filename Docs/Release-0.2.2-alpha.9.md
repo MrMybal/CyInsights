@@ -1,5 +1,7 @@
 # CyInsights 0.2.2 Alpha 9
 
+Packaging correction (29 November 2026): the default folder and shortcuts use **CyInsights**, without an installer suffix. Custom destinations remain available. Version and application binaries are unchanged; existing installations are not moved. See [migration](Updates.md).
+
 **Windows x64 and Quest arm64 · ALPHA**
 
 Windows installation and updates now use the official CyInstaller engine at

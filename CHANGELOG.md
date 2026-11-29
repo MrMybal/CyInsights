@@ -1,6 +1,9 @@
 # Changelog
 
 ## [0.2.2-alpha.9] - 2026-11-28
+
+- Packaging correction (2026-11-29): use the real CyInsights folder and shortcut names; keep custom destinations, existing installation paths, user data, GitHub trust and validated Alpha 9 binaries.
+
 <!-- cyinstaller: severity=optional -->
 
 - Adopt the official CyInstaller 410d520 release in explicit GitHub mode without keys.

@@ -92,6 +92,8 @@ personnalisés ne fonctionnent pas universellement sur les jeux commerciaux non 
 
 ### Application Windows
 
+Setup propose `%LOCALAPPDATA%/Programs/CyInsights` et laisse choisir un autre dossier. Les installations existantes restent à leur emplacement. Voir [le changement de dossier et les destinations occupées](Docs/Updates.md).
+
 1. Choisissez l’[installateur Windows (.exe)](https://github.com/MrMybal/CyInsights/releases/download/v0.2.2-alpha.9/CyInsights-0.2.2-alpha.9-win-x64-setup.exe)
    ou l’[édition portable (.zip)](https://github.com/MrMybal/CyInsights/releases/download/v0.2.2-alpha.9/CyInsights-0.2.2-alpha.9-win-x64-portable.zip).
 2. Lancez Setup pour une installation utilisateur avec des raccourcis dans le

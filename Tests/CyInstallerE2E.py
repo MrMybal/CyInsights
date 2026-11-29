@@ -48,7 +48,7 @@ def main():
         (work/'context.json').write_text(json.dumps(config,indent=2),encoding='utf-8')
     else:config=json.loads((work/'context.json').read_text(encoding='utf-8'))
     sandbox=Path(config['sandbox']);releases=Path(config['releases']);engine=Path(config['engine'])
-    target=sandbox/'LocalAppData/Programs/CyInsights-CyInstaller'
+    target=sandbox/'LocalAppData/Programs/CyInsights'
     profile=sandbox/'LocalAppData/CyInsights'
     env=os.environ.copy();env.update(CYI_SANDBOX=str(sandbox),CYI_RELEASES_DIR=str(releases),LOCALAPPDATA=str(sandbox/'LocalAppData'))
     def call(exe,*args,codes=(0,)):
@@ -69,7 +69,7 @@ def main():
         new_folder=releases/'MrMybal/CyInsights'/('v'+config['new'])
         old=json.loads((old_folder/'update.json').read_text(encoding='utf-8'))
         new=json.loads((new_folder/'update.json').read_text(encoding='utf-8'))
-        legacy=sandbox/'LocalAppData/Programs/CyInsights';legacy.mkdir(parents=True)
+        legacy=sandbox/'LocalAppData/Programs/Legacy fixture';legacy.mkdir(parents=True)
         (legacy/'keep.txt').write_text('Old installation is not removed',encoding='utf-8')
         profile.mkdir(parents=True);(profile/'appearance.txt').write_text('dark\ncomfortable\nfr\n',encoding='utf-8')
         (profile/'updates.json').write_text('{"automatic":false}',encoding='utf-8')

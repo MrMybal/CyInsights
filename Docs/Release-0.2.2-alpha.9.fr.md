@@ -1,5 +1,7 @@
 # CyInsights 0.2.2 Alpha 9
 
+Correction de paquetage (29 novembre 2026) : le dossier proposé et les raccourcis portent le nom **CyInsights**, sans suffixe d’installateur. Le choix de l’emplacement reste disponible. Version et binaires applicatifs sont conservés ; les installations existantes ne sont pas déplacées. Voir la [migration](Updates.md).
+
 **Windows x64 et Quest arm64 · ALPHA**
 
 L’installation et les mises à jour Windows utilisent le moteur officiel

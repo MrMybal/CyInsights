@@ -87,6 +87,8 @@ Custom Vulkan overlays do not work universally on unmodified commercial games.
 
 ### Windows desktop
 
+Setup defaults to `%LOCALAPPDATA%/Programs/CyInsights` and lets you choose another folder. Existing installations stay at their current paths. See [safe relocation and occupied destinations](Docs/Updates.md).
+
 1. Choose the [Windows installer (.exe)](https://github.com/MrMybal/CyInsights/releases/download/v0.2.2-alpha.9/CyInsights-0.2.2-alpha.9-win-x64-setup.exe)
    or the [portable edition (.zip)](https://github.com/MrMybal/CyInsights/releases/download/v0.2.2-alpha.9/CyInsights-0.2.2-alpha.9-win-x64-portable.zip).
 2. Run Setup for a per-user installation with Start menu shortcuts, or extract
