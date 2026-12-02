@@ -5,7 +5,7 @@ description: Formats, tabs, detached windows and background loading.
 section: Guides
 order: 3
 parent: desktop
-revision: 1229dff198de
+revision: 13d64cb77123
 previous: install-desktop
 next: timeline
 kind: guide
@@ -14,6 +14,7 @@ kind: guide
 Use File > Open capture or Ctrl+O. Multiple recordings open in independent tabs. The tab context menu can detach a capture to a native window. Each document keeps its own viewport, filter, selection and analysis. Closing a document does not delete its source.
 
 ## Formats {#formats}
+- .cytrace: [CyInsightLib recording](doc:cytrace), imported directly with timing, frames, counters and structured logs; no Unreal analyzer.
 - .utrace: original Unreal trace, decoded through available native readers/export providers.
 - .cycapture: versioned container for available Unreal timing, optional Meta GPU events, counters and tile/image recordings.
 - .pftrace: supported Meta/Perfetto source, not automatically a complete Unreal session.

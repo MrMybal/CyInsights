@@ -166,7 +166,7 @@ def main():
         run('confirm','--app',APP)
         run('uninstall','--app',APP)
         check((profile/'AI/history-sentinel.txt').read_text()=='retained','normal uninstall preserves user data')
-        check((sandbox/'LocalAppData/Programs/CyInsights/keep.txt').is_file(),'normal uninstall leaves old installation untouched')
+        check((sandbox/'LocalAppData/Programs/Legacy fixture/keep.txt').is_file(),'normal uninstall leaves old installation untouched')
         call(engine,'--json','install','--manifest',releases/'MrMybal/CyInsights'/('v'+config['new'])/'cyinstaller.json',
              '--payload',releases/'MrMybal/CyInsights'/('v'+config['new'])/f'CyInsights-{config["new"]}-win-x64.zip',
              '--version',config['new'],'--dir',target)

@@ -139,6 +139,7 @@ def main():
         'This preparation requires licensed UE 5.5-5.8 and VS C++/CMake tools.\n'
         'UE 5.8 needs MSVC 14.44. Unreal is not rebuilt. The CSV bridge remains available\n'
         'if preparation is cancelled or dependencies are missing. Open a .utrace or .cycapture.\n'
+        'CyInsightLib .cytrace files open directly, without Unreal, with timings, counters and structured logs.\n'
         'The native AI Inspector, tools and analysis method are built into the app.\n'
         'For native chat, open AI Inspector > Assistant; external MCP settings are in Connection.\n'
         'CyMCPSDK and CyInsightsCli are included; no Python runtime installation is needed.\n'

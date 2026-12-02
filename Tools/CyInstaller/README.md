@@ -1,6 +1,6 @@
 # CyInstaller packaging for CyInsights (Windows x64)
 
-CyInstaller 0.1.0, official revision `410d520f2f7298f61f8046b27d1e7ce0f338a37a`,
+CyInstaller 0.1.1, official revision `6026757a0f239acae66dffa23233177b0d38a8c7`,
 owns installation, release selection, HTTPS download, SHA-256 verification,
 replacement, restart and rollback. This distribution explicitly uses
 `"signing": {"mode": "github"}`. It has no Ed25519 publisher signature,
@@ -16,7 +16,7 @@ required to download the build dependency. The runtime never contains credential
 
 ```powershell
 python Tools/prepare_installer.py --archive <download-folder>/cyinstall-win-x64.zip
-python Tools/package_release.py --binaries bin/Release --output build/release --version v0.2.2-alpha.9 --cyinstaller build/packaging-tools/CyInstaller/cyinstall.exe
+python Tools/package_release.py --binaries bin/Release --output build/release --version v0.2.2-alpha.10 --cyinstaller build/packaging-tools/CyInstaller/cyinstall.exe
 ```
 
 For a packaging-only correction, reuse validated executables without recompiling:
@@ -49,7 +49,7 @@ to the copy, and remain usable after moving it. Never synthesize a receipt.
 
 Published releases through Alpha 7 use the former updater. Back up the installed profile in LocalAppData/CyInsights with all copies closed. The default is now LocalAppData/Programs/CyInsights; the parent is unchanged and you can choose another writable, empty folder. If the chosen destination contains a legacy installation, use its verified uninstall procedure first and check that the destination is available. Setup refuses occupied folders before legacy actions. Do not remove unidentified user files or add a suffix to bypass that check.
 
-An existing managed installation in CyInsights-CyInstaller stays in that folder. Changing the default or installing an ordinary update does not move it. To relocate it, close the app, back up its profile outside the installation, record its installer options and Help > Updates preferences, then use its own `_cyinstall/cyinstall.exe uninstall` **without --clean**. Run the corrected Setup, restore those choices and verify the preserved profile and capture paths. Keep the backup until verification. Do not rename the installed folder or edit receipts/registry entries. This packaging correction retains Alpha 9 and its validated application binaries; a normal version check will not offer a newer application version.
+An existing managed installation in CyInsights-CyInstaller stays in that folder. Changing the default or installing an ordinary update does not move it. To relocate it, close the app, back up its profile outside the installation, record its installer options and Help > Updates preferences, then use its own `_cyinstall/cyinstall.exe uninstall` **without --clean**. Run the corrected Setup, restore those choices and verify the preserved profile and capture paths. Keep the backup until verification. Do not rename the installed folder or edit receipts/registry entries. The Alpha 9 folder-name correction did not advance the application version. Alpha 10 is a newer application release; an ordinary managed update keeps the existing installation path.
 
 The locally prepared Alpha 8 pins Ed25519. Such a copy, and any installation
 that has adopted Ed25519/root trust, refuses an ordinary downgrade to GitHub

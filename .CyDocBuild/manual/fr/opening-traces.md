@@ -5,7 +5,7 @@ description: Formats, onglets, fenêtres détachées et chargement.
 section: Guides
 order: 3
 parent: desktop
-sourceRevision: 1229dff198de
+sourceRevision: 13d64cb77123
 previous: install-desktop
 next: timeline
 kind: guide
@@ -14,6 +14,7 @@ kind: guide
 Utiliser File > Open capture ou Ctrl+O. Plusieurs captures s'ouvrent dans des onglets indépendants. Le menu d'un onglet permet une fenêtre native détachée. Chaque document conserve vue, filtre, sélection et analyse. Fermer un document ne supprime pas sa source.
 
 ## Formats {#formats}
+- .cytrace : [enregistrement CyInsightLib](doc:cytrace), import direct des temps, images, compteurs et logs structurés ; aucun analyseur Unreal.
 - .utrace : trace Unreal originale, lue par les lecteurs natifs/fournisseurs d'export disponibles.
 - .cycapture : conteneur versionné réunissant timings, événements Meta optionnels, compteurs et enregistrements tuiles/images disponibles.
 - .pftrace : source Meta/Perfetto prise en charge, pas automatiquement une session Unreal complète.

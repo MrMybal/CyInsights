@@ -5,7 +5,7 @@ description: Versions stables, continuité de signature et données.
 section: Référence / Aide
 order: 20
 parent: reference
-sourceRevision: 715e39978fce
+sourceRevision: 5e556a4bb34f
 previous: glossary
 next:
 kind: guide
@@ -23,7 +23,7 @@ Cette version utilise le dépôt GitHub configuré, HTTPS et SHA-256. Elle ne po
 
 Les versions publiées jusqu’à Alpha 7 utilisent l’ancien updater. Sauvegardez le profil installé dans LocalAppData/CyInsights avec toutes les copies fermées. Le défaut est désormais LocalAppData/Programs/CyInsights ; le dossier parent reste identique et vous pouvez choisir un autre dossier vide accessible en écriture. Si la destination contient une installation ancienne, utilisez d’abord sa procédure de désinstallation vérifiée et contrôlez que la cible est disponible. Setup refuse les dossiers occupés avant les actions de migration. N’effacez pas de fichiers utilisateur non identifiés et n’ajoutez pas de suffixe pour contourner ce contrôle.
 
-Une installation gérée existante dans CyInsights-CyInstaller reste dans ce dossier. Changer le défaut ou appliquer une mise à jour ordinaire ne la déplace pas. Pour changer d’emplacement, fermez l’application, sauvegardez son profil hors du dossier installé, relevez ses options d’installation et préférences Help > Updates, puis utilisez son propre `_cyinstall/cyinstall.exe uninstall` **sans --clean**. Lancez le Setup corrigé, rétablissez ces choix et vérifiez le profil et les chemins des captures conservés. Gardez la sauvegarde jusqu’à validation. Ne renommez pas le dossier installé et ne modifiez pas ses reçus ou son registre. Cette correction conserve Alpha 9 et ses binaires applicatifs validés ; une recherche de version ordinaire ne proposera pas une nouvelle version applicative.
+Une installation gérée existante dans CyInsights-CyInstaller reste dans ce dossier. Changer le défaut ou appliquer une mise à jour ordinaire ne la déplace pas. Pour changer d’emplacement, fermez l’application, sauvegardez son profil hors du dossier installé, relevez ses options d’installation et préférences Help > Updates, puis utilisez son propre `_cyinstall/cyinstall.exe uninstall` **sans --clean**. Lancez le Setup corrigé, rétablissez ces choix et vérifiez le profil et les chemins des captures conservés. Gardez la sauvegarde jusqu’à validation. Ne renommez pas le dossier installé et ne modifiez pas ses reçus ou son registre. La correction du nom de dossier Alpha 9 ne changeait pas la version applicative. Alpha 10 est une nouvelle version ; une mise à jour gérée conserve le dossier installé.
 
 La préparation locale Alpha 8 utilise Ed25519. Une installation ayant adopté Ed25519 ou une autorité racine refuse une mise à jour ordinaire vers le mode GitHub. Fermez l’application et sauvegardez le profil. Désinstallez avec l’ancien moteur de confiance en conservant les données, puis lancez le nouveau Setup hors ligne et vérifiez le profil. Une seconde installation du même identifiant est refusée, même dans un autre dossier. Gardez l’ancien package de récupération de confiance. Ne remplacez pas les reçus et n’effacez pas les données silencieusement.
 

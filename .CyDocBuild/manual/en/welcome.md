@@ -4,13 +4,13 @@ title: Start here
 description: Choose a workflow and use this offline guide.
 section: Guides
 order: 0
-revision: 3b17b3080a63
+revision: e8bd2e40dee7
 previous:
 next: desktop
 kind: guide
 ---
 
-CyInsights helps you find where a recorded Unreal frame spends its time. Use the Windows application for CPU/GPU timelines, counters, tasks and activities. CyInsightOVR provides Quest statistics and optional development overlays. The Unreal plugin records the game data.
+CyInsights helps you find where a recorded application or Unreal frame spends its time. Use the Windows application for CPU/GPU timelines, counters, tasks and activities. CyInsightOVR provides Quest statistics and optional development overlays. The Unreal plugin records the game data.
 
 ## Choose your workflow {#choose-your-workflow}
 
@@ -103,3 +103,6 @@ Workflow diagram. Only captured sources can be analyzed.
   "description": "Follow the arrows in order; check sources and finalization before interpreting data. This diagram contains no measurements from your recording."
 }
 ```
+
+
+[Open a CyInsightLib .cytrace recording](doc:cytrace#open) without an Unreal analyzer.

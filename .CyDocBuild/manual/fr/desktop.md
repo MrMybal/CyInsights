@@ -4,7 +4,7 @@ title: CyInsights sous Windows
 description: Analyser une capture, de son ouverture à un intervalle précis.
 section: Guides
 order: 10
-sourceRevision: ac6a29da72de
+sourceRevision: 8e9d618bab75
 previous: welcome
 next: install-desktop
 kind: guide
@@ -46,3 +46,6 @@ Objectif : ouvrir une capture, mesurer un court ralentissement et choisir la pro
 ```
 
 Utilisez les [compteurs](doc:counters), les [tâches](doc:tasks) ou les [activités](doc:activities) pour tester une hypothèse précise. Pour créer une capture, suivez [Enregistrer un jeu](doc:capture).
+
+
+Les [captures CyInsightLib](doc:cytrace) s’ouvrent directement, sans préparation de lecteur Unreal.

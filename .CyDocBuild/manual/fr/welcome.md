@@ -4,13 +4,13 @@ title: Commencer ici
 description: Choisir un parcours et utiliser ce guide hors ligne.
 section: Guides
 order: 0
-sourceRevision: 3b17b3080a63
+sourceRevision: e8bd2e40dee7
 previous:
 next: desktop
 kind: guide
 ---
 
-CyInsights aide à comprendre où passe le temps d’une frame Unreal enregistrée. Utilisez l’application Windows pour les timelines CPU/GPU, les compteurs, les tâches et les activités. CyInsightOVR fournit les statistiques Quest et des surimpressions de développement optionnelles. Le plugin Unreal enregistre les données du jeu.
+CyInsights aide à comprendre où passe le temps d’une frame applicative ou Unreal enregistrée. Utilisez l’application Windows pour les timelines CPU/GPU, les compteurs, les tâches et les activités. CyInsightOVR fournit les statistiques Quest et des surimpressions de développement optionnelles. Le plugin Unreal enregistre les données du jeu.
 
 ## Choisir un parcours {#choose-your-workflow}
 
@@ -103,3 +103,6 @@ Schéma de parcours. Seules les sources enregistrées sont analysables.
   "description": "Suivez les flèches dans l’ordre ; vérifiez les sources et la finalisation avant d’interpréter les données. Ce schéma ne contient aucune mesure de votre capture."
 }
 ```
+
+
+[Ouvrir un enregistrement CyInsightLib .cytrace](doc:cytrace#open) sans analyseur Unreal.

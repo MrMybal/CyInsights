@@ -4,13 +4,13 @@ title: CyInsights on Windows
 description: Analyze a recording from the first opening to a focused interval.
 section: Guides
 order: 10
-revision: ac6a29da72de
+revision: 8e9d618bab75
 previous: welcome
 next: install-desktop
 kind: guide
 ---
 
-Goal: open a recording, measure one slow interval and identify the next source to inspect. You need the [Windows application](doc:install-desktop) and a finalized `.utrace` or `.cycapture`. For `.utrace`, register a compatible licensed Unreal installation and wait for reader preparation.
+Goal: open a recording, measure one slow interval and identify the next source to inspect. You need the [Windows application](doc:install-desktop) and a finalized `.cytrace`, `.utrace` or `.cycapture`. For `.utrace`, register a compatible licensed Unreal installation and wait for reader preparation.
 
 ## Your first investigation {#first-investigation}
 
@@ -46,3 +46,6 @@ Goal: open a recording, measure one slow interval and identify the next source t
 ```
 
 Use [counters](doc:counters), [tasks](doc:tasks) or [activities](doc:activities) to test a specific hypothesis. To make your own recording, follow [Record a game](doc:capture).
+
+
+[CyInsightLib recordings](doc:cytrace) open directly and do not require Unreal reader preparation.

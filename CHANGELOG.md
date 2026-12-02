@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.2.2-alpha.10] - 2026-12-02
+<!-- cyinstaller: severity=optional -->
+
+- Open CyInsightLib `.cytrace` recordings directly, including CPU/GPU scopes, frames, counters and a structured trace journal.
+- Keep CyInsightLib in its separate MIT repository and use its public reader target.
+- Add optional `.cytrace` file association to Setup and update the bilingual CyDoc 0.2.0 manual.
+- Rebuild Windows installer/portable/update payloads and Quest APKs with Android version code 8.
+- Align the source pin with CyInstaller 0.1.1 already present in the published Alpha 9 packages.
+
 ## [0.2.2-alpha.9] - 2026-11-28
 
 - Packaging correction (2026-11-29): use the real CyInsights folder and shortcut names; keep custom destinations, existing installation paths, user data, GitHub trust and validated Alpha 9 binaries.
