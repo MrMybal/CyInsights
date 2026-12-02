@@ -27,6 +27,7 @@ bool CounterTrace::Start(const std::filesystem::path& exe,const std::filesystem:
                 for(const auto& source:catalog->series){if(cancel_.load())throw std::runtime_error("Counter import cancelled");
                     if(source.frame_stats&&reloadFrames)continue; // replaced from the immutable cache below
                     CounterSeries c;c.id=source.id;c.name=source.name;c.unit=source.unit;c.reason=source.reason;c.group=source.group;c.floating=source.floating;c.reset_per_frame=source.reset_per_frame;c.meta=source.meta;c.availability=source.availability;c.frame_stats=source.frame_stats;c.frame_stat_id=source.frame_stat_id;
+                    c.unsigned_values=source.unsigned_values;
                     if(frame_only||source.frame_stats){c.samples=source.samples;c.frame_samples=source.frame_samples;}
                     model.series.push_back(std::move(c));}
                 if(frame_only){if(!model.ReadFrameStats(cache/"frame-stats.cystats",false,model.error,&cancel_))throw std::runtime_error(model.error);model.Index(&cancel_);return model;}

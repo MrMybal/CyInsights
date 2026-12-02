@@ -19,9 +19,9 @@ struct CounterPlotData {
 inline CounterPlotData PrepareCounterPlot(const CounterSeries& source,const std::vector<CounterBucket>& buckets) {
     CounterPlotData data;
     for(const auto& bucket:buckets){
-        const auto low=source.samples[bucket.minimum].Value(source.floating),high=source.samples[bucket.maximum].Value(source.floating);
-        if(!data.available||(source.floating?low<source.samples[data.minimum].real:source.samples[bucket.minimum].integer<source.samples[data.minimum].integer))data.minimum=bucket.minimum;
-        if(!data.available||(source.floating?high>source.samples[data.maximum].real:source.samples[bucket.maximum].integer>source.samples[data.maximum].integer))data.maximum=bucket.maximum;
+        const auto low=source.Value(source.samples[bucket.minimum]),high=source.Value(source.samples[bucket.maximum]);
+        if(!data.available||source.Less(source.samples[bucket.minimum],source.samples[data.minimum]))data.minimum=bucket.minimum;
+        if(!data.available||source.Less(source.samples[data.maximum],source.samples[bucket.maximum]))data.maximum=bucket.maximum;
         data.low=data.available?std::min(data.low,low):low;data.high=data.available?std::max(data.high,high):high;data.available=true;
     }
     data.normal=std::max({std::abs(data.low),std::abs(data.high),1.});
@@ -36,8 +36,8 @@ inline CounterPlotData PrepareCounterPlot(const CounterSeries& source,const std:
         if(previous&&!continuous)data.line.push_back({source.samples[bucket.first].time,std::numeric_limits<double>::quiet_NaN()});
         std::array<size_t,4> indices{bucket.first,bucket.minimum,bucket.maximum,bucket.last};std::sort(indices.begin(),indices.end());
         size_t last=SIZE_MAX;
-        for(auto index:indices)if(index!=last){const auto& sample=source.samples[index];data.line.push_back({sample.time,sample.Value(source.floating)/data.normal});last=index;}
-        const auto& sample=source.samples[bucket.last];data.dots.push_back({sample.time,sample.Value(source.floating)/data.normal});previous=&bucket;
+        for(auto index:indices)if(index!=last){const auto& sample=source.samples[index];data.line.push_back({sample.time,source.Value(sample)/data.normal});last=index;}
+        const auto& sample=source.samples[bucket.last];data.dots.push_back({sample.time,source.Value(sample)/data.normal});previous=&bucket;
     }
     return data;
 }

@@ -88,6 +88,19 @@ bool NativeTrace::Start(const std::filesystem::path &exe, const std::filesystem:
     decode_seconds_=index_seconds_=0;
     read_counters_ = true;
     counters = CounterModel{};
+    library.reset();
+    if(trace.extension()==L".cytrace"){
+        csv_=cache/"timing.cynt";binary_source_=true;read_counters_=false;
+        csv_task_=std::async(std::launch::async,[this,trace,cache]{
+            CsvResult result;const auto began=std::chrono::steady_clock::now();
+            result.success=ExportLibraryTrace(trace,cache,result.library,result.counters,result.error,[this]{return progress_.cancel.load();});
+            if(result.success){
+                if(paged_){result.store=PagedTimingStore::Build(csv_,cache/"timing.cyindex",progress_,result.error,true);result.success=bool(result.store);}
+                else result.success=ScanBinary(csv_,[&](TimingEvent&& e){result.events.push_back(std::move(e));},result.error,&progress_);
+            }
+            result.seconds=std::chrono::duration<double>(std::chrono::steady_clock::now()-began).count();return result;
+        });return true;
+    }
     if(std::filesystem::exists(cache/"quest-tiles-clock.json"))std::filesystem::remove(cache/"quest-tiles-clock.json");
     if(std::filesystem::exists(cache/"vulkan-pass-details.cyvp"))std::filesystem::remove(cache/"vulkan-pass-details.cyvp");
     if (std::filesystem::exists(cache / "counters.csv")) std::filesystem::remove(cache / "counters.csv");
@@ -182,6 +195,7 @@ bool NativeTrace::Poll(std::string &message) {
             index_seconds_=result.seconds;
             store=std::move(result.store);
             counters = std::move(result.counters);
+            library = std::move(result.library);
             vulkan_contents=std::move(result.vulkan_contents);vulkan_contents_error=std::move(result.vulkan_contents_error);
             if (result.success) {
                 events = std::move(result.events);

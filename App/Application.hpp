@@ -101,6 +101,9 @@ class Application {
     }
 
   private:
+    void LibraryJournal();
+    bool show_library_journal_=false;
+    int library_journal_selected_=-1;
     void Tick();
     void DrawPanels();
     void OvrHeatmap();QuestTileReplay quest_tiles_;

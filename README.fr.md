@@ -27,6 +27,10 @@ réseau, stockage et mémoire enregistrées sur une même timeline. L’applicat
 autonome **CyInsightOVR** ajoute des métriques GPU dans le Quest et un profilage
 optionnel des jeux de développement.
 
+[CyInsightLib](CyInsightLib/README.md) fournit aussi une bibliothèque C++17
+indépendante sous MIT : macros de suivi, lecture en direct et traces `.cytrace`
+extensibles, sans dépendance Unreal. Elle se construit et s'installe seule.
+
 > **ALPHA · 0.2.2-alpha.9**
 >
 > Une version expérimentale destinée aux essais et aux retours ; certains lecteurs

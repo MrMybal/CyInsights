@@ -12,7 +12,7 @@ struct CounterSample {
     double time = 0, real = 0;
     int64_t integer = 0;
     bool valid = true;
-    double Value(bool floating) const { return floating ? real : static_cast<double>(integer); }
+    double Value(bool floating, bool unsigned_value=false) const { return floating ? real : unsigned_value ? static_cast<double>(static_cast<uint64_t>(integer)) : static_cast<double>(integer); }
 };
 struct CounterSeries {
     uint32_t id = 0;
@@ -22,6 +22,9 @@ struct CounterSeries {
     std::vector<CounterSample> samples;
     bool frame_stats=false;
     uint32_t frame_stat_id=0;
+    bool unsigned_values=false;
+    double Value(const CounterSample& s) const { return s.Value(floating,unsigned_values); }
+    bool Less(const CounterSample& a,const CounterSample& b) const { return floating?a.real<b.real:unsigned_values?static_cast<uint64_t>(a.integer)<static_cast<uint64_t>(b.integer):a.integer<b.integer; }
     // Parallel only for plugin snapshots; ordinary counters incur no per-sample
     // frame metadata allocation. Values retain exact int64 representation.
     std::vector<cyfs::Sample> frame_samples;

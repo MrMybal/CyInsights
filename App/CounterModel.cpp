@@ -62,7 +62,7 @@ size_t CounterSeries::Lower(double time) const {
 }
 std::string CounterSeries::Text(const CounterSample& s) const {
     if(!s.valid)return "Unavailable";
-    if(!floating)return std::to_string(s.integer);
+    if(!floating)return unsigned_values?std::to_string(static_cast<uint64_t>(s.integer)):std::to_string(s.integer);
     std::ostringstream out;out<<std::setprecision(9)<<s.real;return out.str();
 }
 bool CounterModel::CanExport(const std::string& name) {
@@ -201,7 +201,7 @@ void CounterModel::Index(const std::atomic<bool>* cancel) {
         for(size_t i=0;i<index.samples;++i){
             if((i&1023)==0&&cancel&&cancel->load())throw std::runtime_error("Counter import cancelled");
             index.valid[i]=c.samples[i].valid&&Available(counter,c.samples[i].time);
-            CounterStats sample;if(index.valid[i]){sample.count=1;sample.first=sample.last=sample.minimum_sample=sample.maximum_sample=i;sample.mean=sample.minimum=sample.maximum=c.samples[i].Value(c.floating);}else sample.unavailable=1;
+            CounterStats sample;if(index.valid[i]){sample.count=1;sample.first=sample.last=sample.minimum_sample=sample.maximum_sample=i;sample.mean=sample.minimum=sample.maximum=c.Value(c.samples[i]);}else sample.unavailable=1;
             auto& block=index.tree[index.base+i/range_block_samples];block=Combine(counter,block,sample);
         }
         for(size_t i=index.base-1;i>0;--i)index.tree[i]=Combine(counter,index.tree[i*2],index.tree[i*2+1]);
@@ -212,15 +212,15 @@ bool CounterModel::SampleAvailable(size_t counter,size_t sample) const {return I
 CounterStats CounterModel::Combine(size_t counter,const CounterStats& a,const CounterStats& b) const {
     if(!a.count){auto result=b;result.unavailable+=a.unavailable;return result;}if(!b.count){auto result=a;result.unavailable+=b.unavailable;return result;}
     auto result=a;result.count+=b.count;result.unavailable+=b.unavailable;result.last=b.last;
-    const auto& c=series[counter];auto less=[&](size_t x,size_t y){return c.floating?c.samples[x].real<c.samples[y].real:c.samples[x].integer<c.samples[y].integer;};
+    const auto& c=series[counter];auto less=[&](size_t x,size_t y){return c.Less(c.samples[x],c.samples[y]);};
     if(less(b.minimum_sample,a.minimum_sample))result.minimum_sample=b.minimum_sample;
     if(less(a.maximum_sample,b.maximum_sample))result.maximum_sample=b.maximum_sample;
-    result.minimum=c.samples[result.minimum_sample].Value(c.floating);result.maximum=c.samples[result.maximum_sample].Value(c.floating);
+    result.minimum=c.Value(c.samples[result.minimum_sample]);result.maximum=c.Value(c.samples[result.maximum_sample]);
     const double weight=double(b.count)/double(result.count);result.mean=a.mean*(1-weight)+b.mean*weight;return result;
 }
 CounterStats CounterModel::Range(size_t counter,size_t begin,size_t end) const {
     CounterStats result;if(begin>=end)return result;const auto& index=ranges_[counter];const auto& c=series[counter];
-    auto sample=[&](size_t i){CounterStats s;if(index.valid[i]){s.count=1;s.first=s.last=s.minimum_sample=s.maximum_sample=i;s.mean=s.minimum=s.maximum=c.samples[i].Value(c.floating);}else s.unavailable=1;result=Combine(counter,result,s);};
+    auto sample=[&](size_t i){CounterStats s;if(index.valid[i]){s.count=1;s.first=s.last=s.minimum_sample=s.maximum_sample=i;s.mean=s.minimum=s.maximum=c.Value(c.samples[i]);}else s.unavailable=1;result=Combine(counter,result,s);};
     auto lead=std::min(end,((begin+range_block_samples-1)/range_block_samples)*range_block_samples);for(size_t i=begin;i<lead;++i)sample(i);
     auto tail=std::max(lead,(end/range_block_samples)*range_block_samples);CounterStats left,right;
     for(size_t l=index.base+lead/range_block_samples,r=index.base+tail/range_block_samples;l<r;l/=2,r/=2){if(l&1)left=Combine(counter,left,index.tree[l++]);if(r&1)right=Combine(counter,index.tree[--r],right);}
@@ -253,10 +253,10 @@ CounterStats CounterModel::Stats(size_t counter,double a,double b) const {
     const auto& c=series[counter];double mean=0;
     for(size_t i=c.Lower(a);i<c.samples.size()&&c.samples[i].time<=b;++i) {
         const auto& s=c.samples[i];if(!s.valid||!Available(counter,s.time)){++result.unavailable;continue;}
-        const double value=s.Value(c.floating);
+        const double value=c.Value(s);
         if(!result.count){result.minimum=result.maximum=value;result.first=result.minimum_sample=result.maximum_sample=i;}
-        if(c.floating?value<c.samples[result.minimum_sample].real:s.integer<c.samples[result.minimum_sample].integer)result.minimum_sample=i;
-        if(c.floating?value>c.samples[result.maximum_sample].real:s.integer>c.samples[result.maximum_sample].integer)result.maximum_sample=i;
+        if(c.Less(s,c.samples[result.minimum_sample]))result.minimum_sample=i;
+        if(c.Less(c.samples[result.maximum_sample],s))result.maximum_sample=i;
         result.minimum=std::min(result.minimum,value);result.maximum=std::max(result.maximum,value);
         ++result.count;const double n=static_cast<double>(result.count);
         mean=mean*(1-1/n)+value/n;result.last=i;
@@ -278,8 +278,8 @@ std::vector<CounterBucket> CounterModel::Plot(size_t counter,double a,double b,i
         int x=std::clamp(static_cast<int>((s.time-a)/(b-a)*width),0,width-1);
         if(result.empty()||result.back().pixel!=x)result.push_back({i,i,i,i,x});
         else {auto& bucket=result.back();bucket.last=i;
-            if(c.floating?s.real<c.samples[bucket.minimum].real:s.integer<c.samples[bucket.minimum].integer)bucket.minimum=i;
-            if(c.floating?s.real>c.samples[bucket.maximum].real:s.integer>c.samples[bucket.maximum].integer)bucket.maximum=i;}
+            if(c.Less(s,c.samples[bucket.minimum]))bucket.minimum=i;
+            if(c.Less(c.samples[bucket.maximum],s))bucket.maximum=i;}
     }
     return result;
 }

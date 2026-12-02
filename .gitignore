@@ -35,6 +35,7 @@ AI/runtime/
 !.env.example
 *.log
 *.utrace
+*.cytrace
 *.ucache
 *.cycapture
 *.cyovr

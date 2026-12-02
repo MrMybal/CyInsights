@@ -12,11 +12,23 @@ ImU32 Colour(size_t i) {
     return cyui::categorical(static_cast<int>(i));
 }
 int Compare(const CounterSeries& a,const CounterSample& x,const CounterSeries& b,const CounterSample& y) {
-    if(!a.floating&&!b.floating)return x.integer<y.integer?-1:x.integer>y.integer?1:0;
+    if(!a.floating&&!b.floating){
+        if(!a.unsigned_values&&x.integer<0&&b.unsigned_values)return -1;
+        if(!b.unsigned_values&&y.integer<0&&a.unsigned_values)return 1;
+        if(a.unsigned_values||b.unsigned_values){auto u=static_cast<uint64_t>(x.integer),v=static_cast<uint64_t>(y.integer);return u<v?-1:u>v?1:0;}
+        return x.integer<y.integer?-1:x.integer>y.integer?1:0;
+    }
     if(a.floating&&b.floating)return x.real<y.real?-1:x.real>y.real?1:0;
     // Preserve integer ordering beyond double precision, including mixed types.
     const int64_t integer=a.floating?y.integer:x.integer;
     const double real=a.floating?x.real:y.real;
+    if((a.floating?b:a).unsigned_values){
+        const auto value=static_cast<uint64_t>(integer);int order;
+        if(real>=18446744073709551616.)order=-1;
+        else if(real<0)order=1;
+        else {const auto whole=static_cast<uint64_t>(real);order=value<whole?-1:value>whole?1:real>static_cast<double>(whole)?-1:0;}
+        return a.floating?-order:order;
+    }
     int order=0;
     if(real>=9223372036854775808.)order=-1;
     else if(real<-9223372036854775808.)order=1;
@@ -223,7 +235,7 @@ void Application::Counters() {
             if(ImGui::Selectable(label.c_str(),selected_counter_==static_cast<int>(i),ImGuiSelectableFlags_SpanAllColumns))selected_counter_=static_cast<int>(i);
             if(ImGui::IsItemHovered()) {
                 ImGui::SetTooltip("%s\n%s: %u / %s\nUnit: %s\nInvalid or unavailable value samples in interval: %zu\nDouble-click to toggle its timeline track.%s%s",
-                    c.name.c_str(),c.frame_stats?"Frame-stat metric ID":"Native CounterId",c.frame_stats?c.frame_stat_id:c.id,c.floating?"Double":"Int64",c.unit.empty()?"unavailable":c.unit.c_str(),stats.unavailable,
+                    c.name.c_str(),c.frame_stats?"Frame-stat metric ID":"Native CounterId",c.frame_stats?c.frame_stat_id:c.id,c.floating?"Double":c.unsigned_values?"UInt64":"Int64",c.unit.empty()?"unavailable":c.unit.c_str(),stats.unavailable,
                     c.reason.empty()?"":"\n",c.reason.c_str());
                 if(ImGui::IsMouseDoubleClicked(0))c.pinned=!c.pinned;
             }

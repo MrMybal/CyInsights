@@ -45,7 +45,7 @@ fs::path ChooseFolder() {
     if(SUCCEEDED(initialized))CoUninitialize();return result;
 }
 namespace {
-const wchar_t *CaptureFilter = L"Unreal / CyInsights captures\0*.cycapture;*.utrace;*.pftrace;*.cyovr\0All files\0*.*\0\0";
+const wchar_t *CaptureFilter = L"CyInsights captures\0*.cytrace;*.cycapture;*.utrace;*.pftrace;*.cyovr\0All files\0*.*\0\0";
 cygi::Json ReadJson(const fs::path &file) {
     std::ifstream in(file);
     std::string text((std::istreambuf_iterator<char>(in)), {});
@@ -131,7 +131,7 @@ bool Application::OpenNow(const fs::path &file) {
             capture_=Capture{};root_.clear();trace_.clear();cache_=NewCache();gpu_.reset();gpu_frames_.clear();metrics_.clear();
             capture_.manifest["metadata"]["project"]=ovr_capture_->package;
             show_frames_=show_timing_=show_timers_=show_callers_=show_callees_=show_counters_=false;
-        } else if (file.extension() == L".utrace" || file.extension() == L".pftrace") {
+        } else if (file.extension() == L".utrace" || file.extension() == L".pftrace" || file.extension() == L".cytrace") {
             capture_ = Capture{};
             root_.clear();
             trace_ = fs::absolute(file);
@@ -204,7 +204,7 @@ bool Application::OpenNow(const fs::path &file) {
         frame_stat_samples_requested_=false;
         capture_file_=file;comparison_index_=TimingComparisonIndex{};
         comparison_b_.reset();comparison_rows_.clear();comparison_message_.clear();comparison_a_start_=comparison_a_end_=-1;
-        native_.counters=CounterModel{};native_.vulkan_contents.reset();native_.vulkan_contents_error.clear();
+        native_.counters=CounterModel{};native_.library.reset();library_journal_selected_=-1;native_.vulkan_contents.reset();native_.vulkan_contents_error.clear();
         counters_=std::make_shared<CounterModel>();counter_stats_.clear();counter_plots_.clear();selected_counter_=-1;
         counter_stats_start_=counter_stats_end_=-1;counter_message_.clear();
         cpu_frames_.clear();
@@ -254,8 +254,9 @@ void Application::LoadGpu(const fs::path &directory) {
     selected_event_ = -1;
 }
 void Application::ImportNative() {
-    if(trace_.extension()!=L".pftrace"&&native_setup_.Busy()){native_import_pending_=true;message_="Waiting for native reader preparation...";return;}
-    if(trace_.extension()!=L".pftrace"&&exe_[0]&&fs::u8path(exe_)!=native_setup_.selected) {
+    const bool standalone=trace_.extension()==L".pftrace"||trace_.extension()==L".cytrace";
+    if(!standalone&&native_setup_.Busy()){native_import_pending_=true;message_="Waiting for native reader preparation...";return;}
+    if(!standalone&&exe_[0]&&fs::u8path(exe_)!=native_setup_.selected) {
         native_setup_.Prepare(fs::u8path(exe_));setup_dismissed_=false;native_import_pending_=true;return;
     }
     if (AnalysisBusy()) {
@@ -278,7 +279,7 @@ void Application::ImportNative() {
         statistics_start_ = -1;
         statistics_timer_ = -2;
         range_start_ = range_end_ = 0;
-        message_ = trace_.extension()==L".pftrace"?"Opening measured Meta GPU stages; t=0 is first GPU event, CPU and Unreal frames unavailable":"Analyzing native trace with Epic's installed analyzer...";
+        message_ = trace_.extension()==L".cytrace"?"Opening CyInsightLib trace...":trace_.extension()==L".pftrace"?"Opening measured Meta GPU stages; t=0 is first GPU event, CPU and Unreal frames unavailable":"Analyzing native trace with Epic's installed analyzer...";
     }
 }
 void Application::Layout(unsigned id) {
@@ -295,6 +296,7 @@ void Application::Layout(unsigned id) {
     ImGui::DockBuilderSplitNode(right, ImGuiDir_Up, .5f, &callers, &callees);
     ImGui::DockBuilderDockWindow(WindowName("Frames").c_str(), overview);
     ImGui::DockBuilderDockWindow(WindowName("Timing").c_str(), main);
+    ImGui::DockBuilderDockWindow(WindowName("Trace journal").c_str(), main);
     ImGui::DockBuilderDockWindow(WindowName("GPU frame").c_str(), main);
     ImGui::DockBuilderDockWindow(WindowName("Quest GPU heatmap").c_str(), main);
     ImGui::DockBuilderDockWindow(WindowName("Capture comparison").c_str(), main);
@@ -356,7 +358,7 @@ void Application::Tick() {
     PollTraceAnalysis();
     AdvanceTimingDrag();
     ActivityTick();
-    if(!pending_capture_.empty()&&pending_shown_&&(!native_setup_.Busy()||pending_capture_.extension()==L".pftrace")) {
+    if(!pending_capture_.empty()&&pending_shown_&&(!native_setup_.Busy()||pending_capture_.extension()==L".pftrace"||pending_capture_.extension()==L".cytrace")) {
         auto file=std::move(pending_capture_);pending_capture_.clear();
         if(!OpenNow(file)&&load_error_.empty())load_error_=message_;
     }
@@ -367,6 +369,10 @@ void Application::Tick() {
         counters_=std::make_shared<CounterModel>(std::move(native_.counters));
         ++counter_catalog_revision_;
         counter_message_=counters_->error;
+        if(native_.library){
+            counter_samples_requested_=true;show_library_journal_=true;
+            for(size_t i=0;i<native_.library->journal.size();++i)if(native_.library->journal[i].type&&native_.library->journal[i].kind==cyi::Kind::Log){library_journal_selected_=static_cast<int>(i);break;}
+        }
         if(native_.store&&native_.store->count) {
             // The disk index is ready before the window model. Publish events
             // and their matching model together, never a half-built UI state.
@@ -376,7 +382,7 @@ void Application::Tick() {
             if(!cpu_frames_.empty())FitTiming();
             else {view_start_=trace_.extension()==L".pftrace"?timing_model_.start:(timing_model_.start+timing_model_.end)/2;view_end_=std::min(timing_model_.end,view_start_+.05);}
             overview_width_=0;
-        }else if(native_.Error().empty())load_error_="The analyzer exported no CPU/GPU timing scopes. Check the capture channels and selected Unreal analyzer.";
+        }else if(native_.Error().empty()&&!native_.library)load_error_="The analyzer exported no CPU/GPU timing scopes. Check the capture channels and selected Unreal analyzer.";
     }
     if (imported && !native_.store && !native_.events.empty()) {
         try {
@@ -468,6 +474,7 @@ void Application::PanelMenu() {
             if(ImGui::MenuItem("Network / storage / memory", nullptr, &show_activities_)&&show_activities_)FocusActivities();
             ImGui::MenuItem("AI Inspector", nullptr, &show_ai_);
             ImGui::MenuItem("Messages", nullptr, &show_messages_);
+            if(native_.library)ImGui::MenuItem("Trace journal", nullptr, &show_library_journal_);
             if (ImGui::MenuItem("Reset Insights layout"))
                 reset_layout_ = true;
 }
@@ -504,7 +511,7 @@ void Application::DrawMenuBar() {
             }
             if (ImGui::MenuItem("Analyze native timing", nullptr, false, !trace_.empty() && !AnalysisBusy()))
                 ImportNative();
-            if (ImGui::MenuItem("Open in Unreal Insights", nullptr, false, !trace_.empty())) {
+            if (ImGui::MenuItem("Open in Unreal Insights", nullptr, false, trace_.extension()==L".utrace")) {
                 std::string error;
                 if (!NativeTrace::Launch(fs::u8path(exe_),
                                          L"-OpenTraceFile=" + NativeTrace::Quote(trace_.wstring()), nullptr,
@@ -617,6 +624,7 @@ void Application::DrawPanels() {
         PlatformMetrics();
     if (show_messages_)
         Messages();
+    if(show_library_journal_&&native_.library)LibraryJournal();
     if(document_visible_){LoadStatus();NativeSetupView();}
 }
 void Application::OvrHeatmap() {

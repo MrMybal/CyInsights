@@ -10,9 +10,9 @@ using J=cygi::Json;
 void Check(const std::atomic<bool>* c){if(c&&c->load())throw std::runtime_error("Cancelled");}
 std::string Str(const J& j,const char* fallback){return j.IsNull()?std::string(fallback):j.AsString();}
 J Num(double n){return std::isfinite(n)?J(n):J();}
-J Value(const CounterSeries& s,const CounterSample* v){return !v?J():s.floating?Num(v->real):J(std::to_string(v->integer));}
+J Value(const CounterSeries& s,const CounterSample* v){return !v?J():s.floating?Num(v->real):J(s.Text(*v));}
 CounterStats Stats(const CounterModel& m,size_t counter,double a,double b){return m.Stats(counter,a,std::nextafter(b,-INFINITY));}
-J Counter(const CounterSeries& s,size_t i){auto r=J::Object();r["index"]=double(i);r["id"]=std::to_string(s.id);r["name"]=s.name;r["group"]=s.group;r["unit"]=s.unit;r["type"]=s.floating?"double":"int64_string";r["meta"]=s.meta;r["frameStats"]=s.frame_stats;r["resetPerFrame"]=s.reset_per_frame;r["samples"]=std::to_string(s.samples.size());r["reason"]=s.reason.empty()?J():J(s.reason);return r;}
+J Counter(const CounterSeries& s,size_t i){auto r=J::Object();r["index"]=double(i);r["id"]=std::to_string(s.id);r["name"]=s.name;r["group"]=s.group;r["unit"]=s.unit;r["type"]=s.floating?"double":s.unsigned_values?"uint64_string":"int64_string";r["meta"]=s.meta;r["frameStats"]=s.frame_stats;r["resetPerFrame"]=s.reset_per_frame;r["samples"]=std::to_string(s.samples.size());r["reason"]=s.reason.empty()?J():J(s.reason);return r;}
 }
 bool AiExtendedOperation(const std::string& op){return op=="list_counters"||op=="query_counters"||op=="query_frame_stats"||op=="list_activity_lanes"||op=="query_activities"||op=="query_comparison"||op=="query_frames"||op=="query_scopes"||op=="query_task_links"||op=="query_gpu"||op=="query_relations";}
 J AnalyzeAiExtended(const AiDataSnapshot& s,const std::string& op,const J& p,const std::atomic<bool>* cancel){

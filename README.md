@@ -26,6 +26,10 @@ CPU/GPU traces, frame statistics and recorded network, storage and memory activi
 on one timeline. The standalone **CyInsightOVR** Quest app adds on-headset GPU
 metrics and optional development-game profiling.
 
+[CyInsightLib](CyInsightLib/README.md) is a standalone MIT C++17 instrumentation
+library with live statistics and extensible `.cytrace` captures. It builds and
+installs independently, without Unreal or other external libraries.
+
 > **ALPHA · 0.2.2-alpha.9**
 >
 > An experimental release for testing and feedback; some providers and hardware
