@@ -1,9 +1,10 @@
-name: CyInsightLib standalone
+name: CyInsightLib reader integration
 on:
   push:
-    paths: ['CyInsightLib/**', 'App/LibraryTrace*', 'App/CounterModel*', 'Tests/LibraryTrace*', '.github/workflows/cyinsightlib.yml']
+    paths: ['cmake/CyInsightLib.cmake', 'App/LibraryTrace*', 'App/CounterModel*', 'Tests/LibraryTrace/**', 'Tests/LibraryTraceTests.cpp', '.github/workflows/cyinsightlib.yml']
   pull_request:
-    paths: ['CyInsightLib/**', 'App/LibraryTrace*', 'App/CounterModel*', 'Tests/LibraryTrace*', '.github/workflows/cyinsightlib.yml']
+    paths: ['cmake/CyInsightLib.cmake', 'App/LibraryTrace*', 'App/CounterModel*', 'Tests/LibraryTrace/**', 'Tests/LibraryTraceTests.cpp', '.github/workflows/cyinsightlib.yml']
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -14,15 +15,15 @@ jobs:
         compiler: [clang++, g++]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-      - run: cmake -S CyInsightLib -B build/lib -G Ninja -DCMAKE_CXX_COMPILER=${{ matrix.compiler }} -DCMAKE_BUILD_TYPE=Release -DCYINSIGHTLIB_BUILD_BENCHMARK=ON
-      - run: cmake --build build/lib && ctest --test-dir build/lib --output-on-failure
-      - run: cmake -S Tests/LibraryTrace -B build/import -G Ninja -DCMAKE_CXX_COMPILER=${{ matrix.compiler }} -DCMAKE_BUILD_TYPE=Release && cmake --build build/import && ctest --test-dir build/import --output-on-failure
-      - name: Address and undefined behavior sanitizers
-        if: matrix.compiler == 'clang++'
-        run: |
-          cmake -S CyInsightLib -B build/sanitize -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Debug '-DCMAKE_CXX_FLAGS=-fsanitize=address,undefined -fno-omit-frame-pointer'
-          cmake --build build/sanitize
-          ctest --test-dir build/sanitize --output-on-failure
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: MrMybal/CyInsightLib
+          # Keep this revision aligned with cmake/CyInsightLib.cmake.
+          ref: 467ccdc1af396391bc25e422db8ac6fa4056e194
+          path: .Dependencies/CyInsightLib
+          token: ${{ secrets.CYINSIGHTLIB_READ_TOKEN || github.token }}
+          persist-credentials: false
+      - run: cmake -S Tests/LibraryTrace -B build/import -G Ninja -DCMAKE_CXX_COMPILER=${{ matrix.compiler }} -DCMAKE_BUILD_TYPE=Release -DFETCHCONTENT_SOURCE_DIR_CYINSIGHTLIB="${{ github.workspace }}/.Dependencies/CyInsightLib" && cmake --build build/import && ctest --test-dir build/import --output-on-failure
   windows:
     runs-on: windows-2022
     strategy:
@@ -30,27 +31,21 @@ jobs:
         compiler: [cl, clang-cl]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-      - name: Compile and test without the application
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: MrMybal/CyInsightLib
+          ref: 467ccdc1af396391bc25e422db8ac6fa4056e194
+          path: .Dependencies/CyInsightLib
+          token: ${{ secrets.CYINSIGHTLIB_READ_TOKEN || github.token }}
+          persist-credentials: false
+      - name: Compile and test the application trace reader
         shell: cmd
         run: |
           for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "CYI_VS=%%i"
           call "%CYI_VS%\VC\Auxiliary\Build\vcvars64.bat"
-          cmake -S CyInsightLib -B build/lib -G Ninja -DCMAKE_CXX_COMPILER=${{ matrix.compiler }} -DCMAKE_BUILD_TYPE=Release -DCYINSIGHTLIB_BUILD_BENCHMARK=ON
+          cmake -S Tests/LibraryTrace -B build/import -G Ninja -DCMAKE_CXX_COMPILER=${{ matrix.compiler }} -DCMAKE_BUILD_TYPE=Release -DFETCHCONTENT_SOURCE_DIR_CYINSIGHTLIB="${{ github.workspace }}/.Dependencies/CyInsightLib"
           if errorlevel 1 exit /b 1
-          cmake --build build/lib
+          cmake --build build/import
           if errorlevel 1 exit /b 1
-          ctest --test-dir build/lib --output-on-failure
+          ctest --test-dir build/import --output-on-failure
           if errorlevel 1 exit /b 1
-  android:
-    runs-on: ubuntu-24.04
-    strategy:
-      matrix:
-        abi: [arm64-v8a, x86_64, armeabi-v7a]
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-      - name: Compile library, reader, example and tests with installed NDK Clang
-        run: |
-          ndk=$(find "$ANDROID_HOME/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)
-          test -f "$ndk/build/cmake/android.toolchain.cmake"
-          cmake -S CyInsightLib -B build/android -G Ninja -DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" -DANDROID_ABI=${{ matrix.abi }} -DANDROID_PLATFORM=android-26 -DCMAKE_BUILD_TYPE=Release
-          cmake --build build/android

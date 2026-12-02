@@ -10,7 +10,7 @@ ne révoque pas les autorisations AGPL déjà accordées et ne couvre aucun code
 | Application `App/`, `Core/`, tests et outils généraux | AGPL-3.0-or-later | `LICENSE` |
 | Analyse/session reprises de CyGPUInspector | AGPL-3.0-or-later | `ThirdParty/CyGPUInspector/LICENSE` |
 | Plugin `Plugins/CyInsights` (Runtime, Editor, Quest) | MIT | `Plugins/CyInsights/LICENSE` |
-| Bibliothèque autonome `CyInsightLib/`, collecteur et lecteur du format | MIT | `CyInsightLib/LICENSE` |
+| Bibliothèque externe [CyInsightLib](https://github.com/MrMybal/CyInsightLib), collecteur et lecteur du format | MIT | [Notice incluse](../LICENCES/CyInsightLib-MIT.txt), licence du dépôt amont |
 | Modules internes Windows `CyInsightsGpuLoader`, `CyInsightsGpuWindows` | MIT | `Plugins/CyInsights/LICENSE` |
 | SDK C, IPC et formats `ThirdParty/CyGPUInspector/CyGPUInspectorCore` | MIT | `CyGPUInspectorCore/LICENSE` |
 | Collecteur ReShade `ThirdParty/CyGPUInspector/CyGPUInspectorRS` | MIT | `CyGPUInspectorRS/LICENSE` |

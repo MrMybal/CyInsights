@@ -27,9 +27,11 @@ réseau, stockage et mémoire enregistrées sur une même timeline. L’applicat
 autonome **CyInsightOVR** ajoute des métriques GPU dans le Quest et un profilage
 optionnel des jeux de développement.
 
-[CyInsightLib](CyInsightLib/README.md) fournit aussi une bibliothèque C++17
+[CyInsightLib](https://github.com/MrMybal/CyInsightLib) fournit aussi une bibliothèque C++17
 indépendante sous MIT : macros de suivi, lecture en direct et traces `.cytrace`
 extensibles, sans dépendance Unreal. Elle se construit et s'installe seule.
+Ses sources sont maintenues dans ce dépôt séparé ; CyInsights l'utilise comme
+[dépendance externe](Docs/CyInsightLib.md).
 
 > **ALPHA · 0.2.2-alpha.9**
 >
@@ -199,6 +201,10 @@ fichiers de développement libcurl avec TLS. Sous Windows, utilisez libcurl
 statique compilé avec MSVC /MT et Schannel (8.23.0 testé), puis définissez
 `CURL_ROOT` sur son dossier d’installation. Cette dépendance HTTP est liée
 statiquement dans l’application distribuée.
+
+CMake demande aussi Git et un accès réseau à la première configuration pour
+récupérer la révision figée de CyInsightLib sous MIT. Un package installé ou une
+copie locale permet de [compiler hors ligne](Docs/CyInsightLib.md).
 
 ```powershell
 git clone https://github.com/MrMybal/CyInsights.git

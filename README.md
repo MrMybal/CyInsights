@@ -26,9 +26,11 @@ CPU/GPU traces, frame statistics and recorded network, storage and memory activi
 on one timeline. The standalone **CyInsightOVR** Quest app adds on-headset GPU
 metrics and optional development-game profiling.
 
-[CyInsightLib](CyInsightLib/README.md) is a standalone MIT C++17 instrumentation
+[CyInsightLib](https://github.com/MrMybal/CyInsightLib) is a standalone MIT C++17 instrumentation
 library with live statistics and extensible `.cytrace` captures. It builds and
 installs independently, without Unreal or other external libraries.
+Its sources are maintained in that separate repository; CyInsights consumes it
+as an [external dependency](Docs/CyInsightLib.md).
 
 > **ALPHA · 0.2.2-alpha.9**
 >
@@ -189,6 +191,10 @@ checkout is needed. HTTP requires libcurl development files with TLS. On Windows
 use static libcurl built with MSVC /MT and Schannel (8.23.0 tested), then set
 `CURL_ROOT` to its installation prefix before configuring. The delivered app
 contains the static HTTP dependency.
+
+CMake also needs Git and network access on the first configuration to fetch the
+pinned MIT CyInsightLib revision. An installed package or a local checkout can
+be used for [offline builds](Docs/CyInsightLib.md).
 
 ```powershell
 git clone https://github.com/MrMybal/CyInsights.git
