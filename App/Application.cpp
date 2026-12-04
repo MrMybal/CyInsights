@@ -372,6 +372,7 @@ void Application::Tick() {
         if(native_.library){
             counter_samples_requested_=true;show_library_journal_=true;
             for(size_t i=0;i<native_.library->journal.size();++i)if(native_.library->journal[i].type&&native_.library->journal[i].kind==cyi::Kind::Log){library_journal_selected_=static_cast<int>(i);break;}
+            for(size_t i=0;i<native_.library->journal.size();++i)if(native_.library->journal[i].kind==cyi::Kind::ScopeError){library_journal_selected_=static_cast<int>(i);break;}
         }
         if(native_.store&&native_.store->count) {
             // The disk index is ready before the window model. Publish events

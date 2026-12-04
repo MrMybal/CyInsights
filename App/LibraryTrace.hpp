@@ -8,16 +8,19 @@
 namespace cyinsights {
 struct LibraryJournalIndex {
     uint64_t offset = 0, time_ns = 0, end_ns = 0, site = 0, type = 0, queue = 0, frame = cyi::NoFrame;
-    uint32_t thread = 0;
+    uint64_t track = 0, suspended_ns = 0, sequence = 0, scope = 0, parent = 0;
+    uint32_t thread = 0, depth = 0;
     cyi::Kind kind{};
     uint16_t flags = 0;
     cyi::Level level{};
+    cyi::Number value;
 };
 struct LibraryTraceData {
     cyi::TraceSummary summary;
     std::map<uint64_t, cyi::SiteInfo> sites;
     std::map<uint64_t, cyi::TypeInfo> types;
     std::map<uint64_t, cyi::QueueInfo> queues;
+    std::map<uint64_t, cyi::TrackInfo> tracks;
     std::map<uint32_t, std::string> threads;
     std::vector<LibraryJournalIndex> journal;
     std::filesystem::path journal_file;

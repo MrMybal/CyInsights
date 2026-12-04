@@ -5,7 +5,7 @@ description: Open .cytrace timings, counters and structured logs without Unreal.
 section: Guides
 order: 4
 parent: desktop
-revision: 12166e5e996d
+revision: 09d32e19df03
 previous: opening-traces
 next: timeline
 kind: guide
@@ -23,6 +23,12 @@ Counters and tracked values retain their numeric types. Use the existing timing,
 frame, counter and function-duration views for the data present in the file.
 Frame IDs are supplied by the recording application; they are not inferred Unreal frames.
 
+Format **1.1** recordings from CyInsightLib **0.1.1** also contain dynamic site
+categories and logical coroutine/fiber tracks. A coroutine keeps one lane when
+it resumes on another thread. Its lane and function labels include **[wall time]**:
+that duration includes suspension and is not measured CPU execution time.
+Format 1.0 recordings remain supported.
+
 ## Inspect messages and custom data {#journal}
 
 **Trace journal** opens for this format. Reopen it from the view menu if hidden.
@@ -34,6 +40,14 @@ their content; schema and payload data are not executed.
 Uncalibrated GPU zones remain marked **GPU clock** in the journal and are not
 placed on an invented CPU timeline. A capture's completion/loss state remains
 visible; a missing completion record is not presented as zero measured loss.
+
+The journal also lists coroutine scopes, track runs and scope/track errors.
+Select a scope to read its wall duration and suspended time. For a track run,
+the suspension field describes the gap **before** that run. Unavailable suspension
+data stays marked unavailable. Rows retain the emitting thread, logical track,
+dynamic category and source location where supplied. The first scope/track error
+is selected automatically; its code, message and reported count remain visible,
+including diagnostics without a source site.
 
 ## Produce your own recordings {#record}
 

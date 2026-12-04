@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.2.2-alpha.11] - 2026-12-04
+<!-- cyinstaller: severity=optional -->
+
+- Read CyTrace 1.1 with the standalone MIT CyInsightLib 0.1.1 reader, retaining format 1.0 compatibility.
+- Keep coroutine/fiber scopes on logical lanes across thread migration and identify their wall-time durations.
+- Show dynamic site categories, track runs, suspended time and scope diagnostics, including errors without a source site.
+- Update the English/French CyDoc 0.2.0 manual and GitHub dependency pins.
+- Rebuild Windows installer, portable and updater payloads, plus Quest APKs with Android version code 9.
+
 ## [0.2.2-alpha.10] - 2026-12-02
 <!-- cyinstaller: severity=optional -->
 

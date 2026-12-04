@@ -13,14 +13,16 @@ la bibliothèque, sans ajouter de dépendance de CyInsightLib vers CyInsights.
 ## Configuration et compilation
 
 [cmake/CyInsightLib.cmake](../cmake/CyInsightLib.cmake) utilise d'abord un package
-`CyInsightLib 0.1.0` installé, s'il est disponible. Sinon, CMake récupère le dépôt
+`CyInsightLib 0.1.1` installé, s'il est disponible. Sinon, CMake récupère le dépôt
 amont avec Git dans le répertoire de build, à la révision complète indiquée dans
 ce fichier. La première configuration demande donc Git et un accès à GitHub.
 Les configurations suivantes réutilisent cette copie.
 
-Le dépôt amont est privé à la date de cette séparation : le téléchargement
-demande donc un accès Git autorisé. Les deux modes locaux ci-dessous permettent
-de compiler sans authentification réseau pendant la configuration.
+La version épinglée lit les formats 1.0 et 1.1. L'import conserve les catégories
+dynamiques, les pistes logiques, les temps suspendus et les diagnostics de portée.
+Les portées d'une coroutine restent sur leur piste logique après une migration
+de thread ; leurs durées sont marquées comme temps mural, suspension incluse.
+Les deux modes locaux ci-dessous permettent de compiler hors réseau.
 
 Pour un package installé, indiquer son préfixe et interdire le téléchargement :
 
@@ -53,8 +55,7 @@ Sous Windows, utiliser une invite développeur et `clang-cl` ou `cl`.
 La CI de ce dépôt vérifie cet import ; la CI de CyInsightLib construit et teste
 la bibliothèque autonome.
 
-Pour la CI CyInsights, créer le secret Actions `CYINSIGHTLIB_READ_TOKEN` avec
-un accès **Contents: read** au seul dépôt privé CyInsightLib. Le workflow utilise
-ce secret pour extraire la même révision que CMake, puis compile depuis cette
-copie locale. Il n'enregistre pas les identifiants dans le checkout. Si le dépôt
-devient public, le jeton par défaut de GitHub Actions suffit.
+La CI extrait la même révision que CMake, puis compile depuis cette copie locale.
+Pour un dépôt amont public, le jeton par défaut de GitHub Actions suffit. Un miroir
+privé peut utiliser le secret facultatif `CYINSIGHTLIB_READ_TOKEN`, limité à
+**Contents: read** sur ce dépôt. Les identifiants ne sont pas conservés dans le checkout.

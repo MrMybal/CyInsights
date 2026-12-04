@@ -5,7 +5,7 @@ description: Ouvrir temps, compteurs et logs .cytrace sans Unreal.
 section: Guides
 order: 4
 parent: desktop
-sourceRevision: 12166e5e996d
+sourceRevision: 09d32e19df03
 previous: opening-traces
 next: timeline
 kind: guide
@@ -24,6 +24,13 @@ de timing, images, compteurs et durées de fonctions pour les données du fichie
 Les identifiants d'image viennent de l'application qui enregistre ; aucune frame
 Unreal n'est déduite automatiquement.
 
+Les captures au format **1.1** de CyInsightLib **0.1.1** contiennent aussi les
+catégories des sites dynamiques et les pistes logiques des coroutines/fibres.
+Une coroutine garde la même piste lorsqu'elle reprend sur un autre thread.
+Les noms de sa piste et de ses fonctions portent **[wall time]** : cette durée
+inclut les suspensions et ne mesure pas un temps d'exécution CPU.
+Les enregistrements au format 1.0 restent pris en charge.
+
 ## Consulter les messages et données personnalisées {#journal}
 
 **Trace journal** s'ouvre pour ce format. Réactivez-le depuis le menu des vues
@@ -37,6 +44,15 @@ Les zones GPU non calibrées restent marquées **GPU clock** dans le journal ;
 elles ne sont pas placées sur une timeline CPU inventée. L'état de clôture et
 de pertes reste visible ; un pied de capture absent n'est pas présenté comme
 une absence mesurée de pertes.
+
+Le journal liste aussi les portées de coroutines, les exécutions de pistes et
+les erreurs de portée/piste. Sélectionnez une portée pour lire sa durée murale
+et son temps suspendu. Pour une exécution de piste, la suspension décrit la pause
+**avant** cette exécution. Une suspension indisponible reste indiquée comme telle.
+Les lignes conservent le thread émetteur, la piste logique, la catégorie dynamique
+et l'emplacement source lorsqu'ils sont fournis. La première erreur de portée/piste
+est sélectionnée automatiquement ; son code, son message et le nombre signalé
+restent visibles, même pour un diagnostic sans site source.
 
 ## Produire vos propres traces {#record}
 

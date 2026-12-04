@@ -19,7 +19,7 @@ jobs:
         with:
           repository: MrMybal/CyInsightLib
           # Keep this revision aligned with cmake/CyInsightLib.cmake.
-          ref: 467ccdc1af396391bc25e422db8ac6fa4056e194
+          ref: bc844721f2c1be0d037cc506be4f7d0d921329a4
           path: .Dependencies/CyInsightLib
           token: ${{ secrets.CYINSIGHTLIB_READ_TOKEN || github.token }}
           persist-credentials: false
@@ -34,7 +34,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           repository: MrMybal/CyInsightLib
-          ref: 467ccdc1af396391bc25e422db8ac6fa4056e194
+          ref: bc844721f2c1be0d037cc506be4f7d0d921329a4
           path: .Dependencies/CyInsightLib
           token: ${{ secrets.CYINSIGHTLIB_READ_TOKEN || github.token }}
           persist-credentials: false

@@ -28,8 +28,10 @@ bool Less(const cynt::Event &a, const cynt::Event &b) {
         return a.depth < b.depth;
     return a.end > b.end;
 }
-struct Track {
-    uint64_t id = 0, count = 0;
+enum class LaneKind { Thread, Logical, Gpu };
+struct TimingLane {
+    uint64_t id = 0, source = 0, count = 0;
+    LaneKind kind = LaneKind::Thread;
     std::string name;
     std::vector<cynt::Event> buffer;
     std::vector<std::filesystem::path> runs;
@@ -40,7 +42,9 @@ struct Import : cyi::TraceVisitor {
     CounterModel &counters;
     std::function<bool()> cancelled;
     std::map<uint64_t, uint32_t> timers, metrics;
-    std::map<uint64_t, Track> tracks;
+    std::set<uint64_t> wall_sites;
+    std::map<std::pair<LaneKind, uint64_t>, TimingLane> tracks;
+    uint64_t next_synthetic_lane = uint64_t{1} << 32;
     std::vector<cynt::Frame> frames;
     uint64_t current_frame = cyi::NoFrame;
     double frame_start = 0;
@@ -58,12 +62,13 @@ struct Import : cyi::TraceVisitor {
             throw std::runtime_error("Analysis cancelled");
     }
     void Site(const cyi::SiteInfo &s) override {
-        data.sites.emplace(s.id, s);
+        data.sites.insert_or_assign(s.id, s);
         timers.emplace(s.id, static_cast<uint32_t>(timers.size()));
     }
     void Type(const cyi::TypeInfo &t) override { data.types.emplace(t.id, t); }
     void Queue(const cyi::QueueInfo &q) override { data.queues.emplace(q.id, q); }
-    void Flush(Track &track) {
+    void Track(const cyi::TrackInfo &t) override { data.tracks.insert_or_assign(t.id, t); }
+    void Flush(TimingLane &track) {
         if (track.buffer.empty())
             return;
         Check();
@@ -115,7 +120,7 @@ struct Import : cyi::TraceVisitor {
         }
         return written;
     }
-    void CompactRuns(Track &track) {
+    void CompactRuns(TimingLane &track) {
         size_t pass = 0;
         while (track.runs.size() > 32) {
             std::vector<std::filesystem::path> next;
@@ -141,13 +146,24 @@ struct Import : cyi::TraceVisitor {
     }
     void Event(const cyi::TraceEvent &e) override {
         Check();
+        if (e.kind == cyi::Kind::Scope && e.track)
+            wall_sites.insert(e.site);
         const auto time = static_cast<double>(e.timestamp_ns) * 1e-9;
         if (e.kind == cyi::Kind::ThreadName)
             data.threads[e.thread] = e.text;
         if (e.kind == cyi::Kind::Scope || (e.kind == cyi::Kind::GpuZone && !(e.flags & cyi::UnalignedGpu))) {
-            const auto id = e.kind == cyi::Kind::GpuZone ? (1ull << 63) | e.queue : e.thread;
-            auto &track = tracks[id];
-            track.id = id;
+            const auto kind = e.kind == cyi::Kind::GpuZone ? LaneKind::Gpu
+                              : e.track ? LaneKind::Logical : LaneKind::Thread;
+            const auto source = kind == LaneKind::Gpu ? e.queue
+                                : kind == LaneKind::Logical ? e.track : e.thread;
+            auto [lane, inserted] = tracks.try_emplace({kind, source});
+            auto &track = lane->second;
+            if (inserted) {
+                track.kind = kind;
+                track.source = source;
+                // Thread IDs are u32; synthetic lanes use a disjoint namespace.
+                track.id = kind == LaneKind::Thread ? source : next_synthetic_lane++;
+            }
             track.buffer.push_back(
                 {time, static_cast<double>(e.end_ns) * 1e-9, timers.at(e.site), e.depth, 0, 0});
             ++track.count;
@@ -194,6 +210,8 @@ struct Import : cyi::TraceVisitor {
             metric_kinds[e.site].push_back({e.kind, e.thread, e.sequence, e.MetricOrder()});
         }
         if (e.kind == cyi::Kind::Marker || e.kind == cyi::Kind::Log || e.kind == cyi::Kind::Custom ||
+            e.kind == cyi::Kind::TrackRun || e.kind == cyi::Kind::ScopeError ||
+            (e.kind == cyi::Kind::Scope && e.track) ||
             (e.kind == cyi::Kind::GpuZone && (e.flags & cyi::UnalignedGpu))) {
             LibraryJournalIndex index;
             index.offset = static_cast<uint64_t>(journal.tellp());
@@ -204,6 +222,13 @@ struct Import : cyi::TraceVisitor {
             index.queue = e.queue;
             index.frame = e.frame;
             index.thread = e.thread;
+            index.track = e.track;
+            index.suspended_ns = e.suspended_ns;
+            index.sequence = e.sequence;
+            index.scope = e.scope;
+            index.parent = e.parent;
+            index.depth = e.depth;
+            index.value = e.value;
             index.kind = e.kind;
             index.flags = e.flags;
             index.level = e.level;
@@ -273,18 +298,20 @@ struct Import : cyi::TraceVisitor {
             ordered[timers.at(site.first)] = &site.second;
         for (auto *s : ordered) {
             Write(out, s->id);
-            Text(out, s->name);
+            Text(out, s->name + (wall_sites.count(s->id) ? " [wall time]" : ""));
         }
         Write(out, static_cast<uint32_t>(tracks.size()));
         uint64_t count = 0;
         for (auto &item : tracks) {
             Check();
             auto &track = item.second;
-            if (track.id & (1ull << 63))
-                track.name = "GPU / " + data.queues.at(track.id & ~(1ull << 63)).name;
+            if (track.kind == LaneKind::Gpu)
+                track.name = "GPU / " + data.queues.at(track.source).name;
+            else if (track.kind == LaneKind::Logical)
+                track.name = "Coroutine / " + data.tracks.at(track.source).name + " [wall time]";
             else {
-                auto name = data.threads.find(static_cast<uint32_t>(track.id));
-                track.name = name == data.threads.end() ? "Thread " + std::to_string(track.id) : name->second;
+                auto name = data.threads.find(static_cast<uint32_t>(track.source));
+                track.name = name == data.threads.end() ? "Thread " + std::to_string(track.source) : name->second;
             }
             Write(out, track.id);
             Text(out, track.name);
@@ -340,6 +367,11 @@ bool ExportLibraryTrace(const std::filesystem::path &source, const std::filesyst
         data->warning = data->summary.warning;
         if (data->summary.dropped)
             data->warning += " Recorded losses: " + std::to_string(data->summary.dropped) + " events.";
+        if (!data->tracks.empty())
+            data->warning += " Coroutine lanes show wall time including suspension, not CPU execution time;"
+                             " track runs and suspension details are in the journal.";
+        if (data->summary.scope_errors)
+            data->warning += " Scope/track errors: " + std::to_string(data->summary.scope_errors) + ".";
         for (const auto &q : data->queues)
             if (!q.second.calibrated)
                 data->warning += " GPU queue '" + q.second.name +
@@ -360,6 +392,13 @@ bool ReadLibraryJournal(const LibraryTraceData &data, size_t index, cyi::TraceEv
         event.kind = v.kind;
         event.flags = v.flags;
         event.thread = v.thread;
+        event.track = v.track;
+        event.suspended_ns = v.suspended_ns;
+        event.sequence = v.sequence;
+        event.scope = v.scope;
+        event.parent = v.parent;
+        event.depth = v.depth;
+        event.value = v.value;
         event.timestamp_ns = v.time_ns;
         event.end_ns = v.end_ns;
         event.site = v.site;

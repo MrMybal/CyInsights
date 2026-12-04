@@ -91,6 +91,10 @@ void Application::WriteAnalysisReport(const fs::path& output) const {
        <<",\"native_timing_backend\":\""<<(native_.DirectTiming()?"direct_binary":"csv_bridge")<<"\""
        <<",\"native_decode_seconds\":"<<native_.DecodeSeconds()<<",\"native_index_seconds\":"<<native_.IndexSeconds()
        <<",\"native_timing_bytes\":"<<native_.ExportBytes()<<",\"native_counter_catalog\":"<<counters_->series.size()
+       <<",\"library_format_minor\":"<<(native_.library?native_.library->summary.version_minor:0)
+       <<",\"library_tracks\":"<<(native_.library?native_.library->tracks.size():0)
+       <<",\"library_scope_errors\":"<<(native_.library?native_.library->summary.scope_errors:0)
+       <<",\"library_journal_events\":"<<(native_.library?native_.library->journal.size():0)
        <<",\"gpu_timing_detail_limited_tracks\":"<<limited_gpu_tracks
        <<",\"vulkan_subpass_records\":"<<(native_.vulkan_contents?native_.vulkan_contents->count:0)
        <<",\"frame_stat_metrics\":"<<stat_metrics<<",\"frame_stat_samples\":"<<stat_samples<<",\"frame_stat_source_bounds\":"<<stat_bounds
