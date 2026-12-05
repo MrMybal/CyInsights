@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.2.2-alpha.12] - 2026-12-05
+<!-- cyinstaller: severity=optional -->
+
+- Integrate CyMCPSDK 0.8.0 with complete category discovery and schemas loaded on demand.
+- Enable embedded Code Mode and the lazy application documentation index by default; keep explicit opt-outs and builds without Code Mode supported.
+- Filter and page retained command results with native SDK grep, without replaying commands or invoking external tools.
+- Keep one application-owned optional CyInsight session, static trace names and private arguments, scripts, links and results.
+- Rebuild Windows installer, portable and updater payloads locally, plus Quest APKs with Android version code 10 and the existing certificate.
+
 ## [0.2.2-alpha.11] - 2026-12-04
 <!-- cyinstaller: severity=optional -->
 

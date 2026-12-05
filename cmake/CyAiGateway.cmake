@@ -1,0 +1,6 @@
+add_library(CyAiGateway STATIC "${CMAKE_CURRENT_LIST_DIR}/../App/AiGateway.cpp")
+target_include_directories(CyAiGateway PUBLIC "${CMAKE_CURRENT_LIST_DIR}/../App")
+target_link_libraries(CyAiGateway PUBLIC CyMCP::Core CyMCP::Insight)
+if(CYMCP_BUILD_CODE_MODE)
+    target_link_libraries(CyAiGateway PUBLIC CyMCP::CodeMode)
+endif()

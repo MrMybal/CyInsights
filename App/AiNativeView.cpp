@@ -21,6 +21,7 @@ struct Application::AiChatView {
     std::shared_ptr<cymcp::Registry> merged;
     char provider[96]="ollama",model[256]="",endpoint[2048]="http://127.0.0.1:11434",key_env[128]="",key[512]="";
     char history[128]="default",remote_json[8192]="{\"url\":\"http://127.0.0.1:9000/\",\"tokenEnv\":\"\",\"allowTools\":[]}";
+    char native_mcp[8192]="{}";
     bool restore=true,settings=true;
     int smoke_phase=-1;
     J smoke=J::object();
@@ -96,6 +97,8 @@ void Application::DrawNativeChat(){
         ImGui::InputText(text("API key (memory only)","Cle API (en memoire)"),v.key,sizeof(v.key),ImGuiInputTextFlags_Password);
         ImGui::InputText(text("Conversation ID","ID conversation"),v.history,sizeof(v.history));
         ImGui::Checkbox(text("Restore saved conversation if present","Restaurer la conversation existante"),&v.restore);
+        ImGui::TextWrapped("%s",text("CLI agents use their native MCP configuration; enable the bridge and use its generated connection. Codex app-server and API providers accept dynamic tools.","Les agents CLI utilisent leur configuration MCP native : activez le pont et utilisez sa connexion. Codex app-server et les API acceptent les outils dynamiques."));
+        ImGui::InputTextMultiline("Native MCP settings JSON",v.native_mcp,sizeof(v.native_mcp),ImVec2(-1,60));
         if(ImGui::Button(text("Connect assistant","Connecter l'assistant"))){try{
             if(!v.model[0])throw cymcp::Error("ModelRequired","Choose a model explicitly; no paid model is selected automatically");
             if(!std::regex_match(std::string(v.history),std::regex("[A-Za-z0-9_-]{1,100}")))throw cymcp::Error("InvalidHistory","Use letters, digits, hyphens and underscores in the conversation ID");
@@ -104,7 +107,15 @@ void Application::DrawNativeChat(){
             for(const auto& d:v.connections)if(d.provider_id==c.provider_id){c.provider.process=d.config.process;break;}
             c.provider.api_key=v.key;if(c.provider.api_key.empty()&&v.key_env[0])if(const char* value=std::getenv(v.key_env))c.provider.api_key=value;
             c.provider.tools=v.merged?std::shared_ptr<const cymcp::Registry>(v.merged):ai_native_->Tools();
-            if(v.merged&&ai_native_->options.compact){cymcp::ToolGateway sharedGateway(v.merged,{},ai_native_->resources);c.provider.tools=sharedGateway.tools();}
+            if(v.merged)c.provider.tools=ai_native_->ToolsFor(v.merged);
+            // CLI capability 'tools' includes its own native tools. Only Codex
+            // app-server and API transports accept dynamic host tools here.
+            bool dynamic=false;for(const auto& d:v.providers->describe())if(d.at("id")==c.provider_id){
+                const auto t=d.at("transport").get<std::string>();dynamic=t=="app-server-stdio"||t.ends_with("-sse")||t=="chat-ndjson";
+            }
+            if(!dynamic){c.provider.tools.reset();auto mcp=cymcp::parse_json(v.native_mcp,8192);
+                for(const auto* key:{"mcp_config_file","mcp_servers"})if(mcp.contains(key))c.provider.settings[key]=mcp.at(key);
+            }
             c.provider.approvals=cymcp::Policy::deny_all();
             c.history_directory=ai_native_->Directory()/"conversations";c.history_id=v.history;const bool existing=fs::is_regular_file(c.history_directory/(c.history_id+".json"));c.restore=v.restore&&existing;
             if(existing&&!v.restore){c.history_id=c.history_id.substr(0,72)+"-"+cymcp::random_token(16).substr(0,16);std::snprintf(v.history,sizeof(v.history),"%s",c.history_id.c_str());}

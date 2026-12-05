@@ -28,6 +28,10 @@ class Fixture(BaseHTTPRequestHandler):
 
     def do_POST(self):
         request=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+        # Discovery may probe this loopback port as MCP. Only this fixture's
+        # chat endpoint accepts Chat Completions messages.
+        if not isinstance(request.get('messages'),list):
+            self.send_response(400);self.send_header('Content-Length','0');self.end_headers();return
         if 'NATIVE_ATTACHMENT_MARKER' in str(request):Fixture.attachment_seen=True
         self.send_response(200)
         self.send_header('Content-Type','text/event-stream')
@@ -190,7 +194,7 @@ def main():
         if original_options is None:options.unlink(missing_ok=True)
         else:options.write_bytes(original_options)
     (a.output/'profiles.json').write_text(json.dumps(profile_results,indent=2),encoding='utf-8')
-    (a.output/'result.json').write_text(json.dumps({'status':'passed','sdk':'0.7.5','cli':'headless and real-instance','chat':'streaming HTTP protocol fixture, real app mutation, cancel and restore','mcp':'native SDK HTTP/stdio, public identity and probe_local_mcp on real instance','permission':'Free/default and all explicit profiles, HTTP token enforcement and shared mutation gates','hub':'real TCP inventory in Free/Protected' if a.hub else 'not requested'},indent=2))
+    (a.output/'result.json').write_text(json.dumps({'status':'passed','sdk':'0.8.0','cli':'headless and real-instance','chat':'streaming HTTP protocol fixture, real app mutation, cancel and restore','mcp':'native SDK HTTP/stdio, public identity and probe_local_mcp on real instance','permission':'Free/default and all explicit profiles, HTTP token enforcement and shared mutation gates','hub':'real TCP inventory in Free/Protected' if a.hub else 'not requested'},indent=2))
     print('Native CLI, chat and MCP end-to-end checks passed')
 
 if __name__=='__main__':main()

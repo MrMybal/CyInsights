@@ -146,16 +146,16 @@ int main(int argc,char** argv) {
         capture.Start(o);auto deadline=std::chrono::steady_clock::now()+3s;
         while(std::chrono::steady_clock::now()<deadline){auto r=capture.Snapshot();if(r.state==RemoteState::failed||r.state==RemoteState::recording)break;std::this_thread::sleep_for(10ms);}
         if(per_frame)test(capture.Snapshot().state==RemoteState::failed&&!game.got_options,"old plugin rejects per-frame mode before start");
-        else{capture.Stop();while(std::chrono::steady_clock::now()<deadline&&capture.Snapshot().state!=RemoteState::complete)std::this_thread::sleep_for(10ms);
-            test(capture.Snapshot().state==RemoteState::complete&&game.got_options&&!game.applied.Has("gpu_passes")&&!game.applied.Has("quest_gpu_completion"),"old plugin receives compatible throttled profile");}
+        else{capture.Stop();const auto stopped=Wait(capture);
+            test(stopped.state==RemoteState::complete&&game.got_options&&!game.applied.Has("gpu_passes")&&!game.applied.Has("quest_gpu_completion"),"old plugin receives compatible throttled profile");}
     }
     for(bool completed:{true,false}) {
         Game game(Mode::old_gpu_stage);RemoteCapture capture;RemoteOptions o;o.meta_gpu.enabled=false;o.ipv4="127.0.0.1";o.control_port=game.port;o.output_directory=dir;o.override_capture_options=true;o.capture.quest_gpu_completion=completed;
         capture.Start(o);auto deadline=std::chrono::steady_clock::now()+3s;
         while(std::chrono::steady_clock::now()<deadline){auto r=capture.Snapshot();if(r.state==RemoteState::failed||r.state==RemoteState::recording)break;std::this_thread::sleep_for(10ms);}
         if(completed)test(capture.Snapshot().state==RemoteState::failed&&!game.got_options,"Old Quest cannot silently claim GPU completion mode");
-        else {capture.Stop();while(std::chrono::steady_clock::now()<deadline&&capture.Snapshot().state!=RemoteState::complete)std::this_thread::sleep_for(10ms);
-            test(capture.Snapshot().state==RemoteState::complete&&game.got_options&&!game.applied.Has("quest_gpu_completion"),"Explicit fallback omits unsupported completion field on old Quest");}
+        else {capture.Stop();const auto stopped=Wait(capture);
+            test(stopped.state==RemoteState::complete&&game.got_options&&!game.applied.Has("quest_gpu_completion"),"Explicit fallback omits unsupported completion field on old Quest");}
     }
     error.clear();test(!NativeTraceHeader("2C",false,error)&&error.empty(),"fragmented header waits for more data");
     test(!NativeTraceHeader("2C",true,error)&&!error.empty(),"truncated EOF rejected");error.clear();

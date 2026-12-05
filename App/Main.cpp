@@ -11,6 +11,7 @@
 
 #include "../Core/AppPaths.hpp"
 #include "ResourceIds.h"
+#include "AiInsight.hpp"
 #include <chrono>
 #include <algorithm>
 #include <d3d11.h>
@@ -145,6 +146,9 @@ LRESULT WINAPI WindowProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
     return DefWindowProcW(h, msg, w, l);
 }
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
+    cyinsights::AiInsightSession insight_session;
+    CYMCP_INSIGHT_THREAD_NAME("CyInsights/Main");
+    CYMCP_INSIGHT_SCOPE("CyInsights/Run");
     wchar_t executable[32768]{};
     GetModuleFileNameW(nullptr,executable,32768);
     std::filesystem::path update_session;

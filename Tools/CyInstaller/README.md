@@ -16,7 +16,7 @@ required to download the build dependency. The runtime never contains credential
 
 ```powershell
 python Tools/prepare_installer.py --archive <download-folder>/cyinstall-win-x64.zip
-python Tools/package_release.py --binaries bin/Release --output build/release --version v0.2.2-alpha.11 --cyinstaller build/packaging-tools/CyInstaller/cyinstall.exe
+python Tools/package_release.py --binaries bin/Release --output build/release --version v0.2.2-alpha.12 --cyinstaller build/packaging-tools/CyInstaller/cyinstall.exe
 ```
 
 For a packaging-only correction, reuse validated executables without recompiling:

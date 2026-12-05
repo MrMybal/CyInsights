@@ -5,7 +5,7 @@ description: Outils locaux, clients externes, droits et preuves ciblées.
 section: Référence / API développeur
 order: 0
 parent: developer-api
-sourceRevision: 012921292eff
+sourceRevision: ae5e219505bd
 previous: developer-api
 next: api-session
 kind: guide
@@ -38,7 +38,7 @@ techniques restent actives. Les droits du terminal du fournisseur restent distin
 ## Découverte locale {#local-discovery}
 
 Lorsque le pont est actif, `GET /.well-known/cymcp` sur son serveur HTTP publie
-uniquement `CyInsights`, la version du serveur MCP `0.7.5`, le protocole `mcp`,
+uniquement `CyInsights`, la version du serveur MCP `0.8.0`, le protocole `mcp`,
 le chemin `/mcp` et `requiresToken` selon le profil actif. L’annonce est publique,
 même en Protégé, sans identifiants, catalogue d’outils ni données de trace. Elle
 n’est pas mise en cache. Les contrôles Origin/Host et l’authentification des appels
@@ -80,6 +80,32 @@ passe par les opérations déclarées et les sources enregistrées : l’assista
 contrôle pas chaque bouton, ne parcourt pas librement les fichiers et n’inspecte
 pas automatiquement toutes les images et heatmaps. Les canaux absents restent
 indisponibles. Vérifiez les capacités avant de conclure.
+
+Le Code Mode optionnel permet à l’agent d’enchaîner les API d’analyse dans
+l’application et de retourner les preuves choisies. Il exige une compilation
+avec Code Mode et l’option `codeMode` activée. Aucun processus JavaScript externe
+n’est utilisé. Les commandes gardent leurs permissions ; l’annulation ne défait
+pas une action terminée et n’arrête pas un enregistrement.
+
+Les clients compacts appellent `cy_tools_search` avec `view:"categories"` pour
+lister les catégories et leurs nombres de fonctions, puis cherchent dans
+`category:"timing"`. Chargez le schéma utile avec `cy_tools_describe` et appelez
+des noms comme `timing.hotspots` ou `app.get_state`. La CLI directe conserve
+les noms tels que `get_state`.
+
+Ajoutez `grep:{text:"Work",limit:10,context_lines:1}` à `cy_tools_call` pour
+filtrer nativement le résultat. Poursuivez avec son URI conservé et son curseur
+suivant via `cy_resources_grep`, en gardant le même filtre. Lire la page suivante
+ne rejoue jamais la commande. Si l’index documentaire est activé,
+`view:"documentation"` liste le guide et le manuel. Seules les entrées marquées
+lisibles sont accessibles avec `cy_resources_read` ; un lien seul ne télécharge
+aucun document.
+
+Codex app-server et les API reçoivent les outils dynamiques. Les fournisseurs
+CLI qui exigent MCP natif utilisent leur configuration et la connexion générée
+du pont. Saisissez `mcp_config_file` ou `mcp_servers` selon l’adaptateur dans
+**Native MCP settings JSON**, ou configurez directement la CLI externe, puis
+reconnectez-vous.
 
 ## Examiner une analyse {#compact-workflow}
 Sélectionnez un court intervalle suspect avant de lancer un outil. Dans **Method**, suivez les étapes proposées et vérifiez le formulaire de paramètres obtenu. Comparez l’intervalle, les unités et la source d’un constat avec les [frames](doc:frames) ou les [données GPU](doc:gpu-desktop). Une cause probable reste une hypothèse.

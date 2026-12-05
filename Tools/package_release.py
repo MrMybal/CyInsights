@@ -105,8 +105,14 @@ def main():
             raise SystemExit('Executable failed publication inspection: '+name)
         app[name] = data
     app['windows-signatures.json'] = json.dumps(signatures, indent=2).encode()
+    # Instrumented builds share the host's runtime; never package a private copy
+    # per SDK module. Noninstrumented builds have no additional runtime.
+    runtime=binaries/'CyInsightLib.dll'
+    if runtime.is_file():
+        app['CyInsightLib.dll']=runtime.read_bytes()
     app['LICENCES/CyDoc-MIT.txt']=(ROOT/'LICENCES/CyDoc-MIT.txt').read_bytes()
     app['Docs/AiIntegration.md']=(ROOT/'Docs/AiIntegration.md').read_bytes()
+    app['Docs/CyMcp080Validation.md']=(ROOT/'Docs/CyMcp080Validation.md').read_bytes()
     # Ship the complete checked CyDoc tree; no build tools or Node runtime.
     help_root=binaries/'Documentation'
     help_manifest=json.loads((help_root/'DocData/export-sha256.json').read_text(encoding='utf-8'))
@@ -169,9 +175,10 @@ def main():
     for name in ('Docs/UnrealCompatibility.md', 'Docs/Licensing.md', 'LICENSE'):
         plugins[name] = (ROOT/name).read_bytes()
     plugins['README.txt'] = b'Unreal plugin sources. Copy Plugins/CyInsights into your project Plugins directory and build with your licensed engine. See Docs/UnrealCompatibility.md and Docs/Licensing.md. No compiled Unreal binaries are included.\n'
-    sdk={name:data for name,data in app.items() if name.startswith(('AI/','LICENCES/')) or name in ('LICENSE','THIRD-PARTY-CyGPUInspector.md','CyInsightsCli.exe')}
+    sdk={name:data for name,data in app.items() if name.startswith(('AI/','LICENCES/','Documentation/')) or name in ('LICENSE','THIRD-PARTY-CyGPUInspector.md','CyInsightsCli.exe','CyInsightLib.dll')}
     sdk['Docs/AiIntegration.md']=(ROOT/'Docs/AiIntegration.md').read_bytes()
-    sdk['README.txt']=b'Native CyInsightsCli with CyMCPSDK 0.7.5. No Python runtime. Use --help, list, describe, invoke and mcp. Headless timing CSV analysis is supported; real UI/capture actions require the application bridge. See Docs/AiIntegration.md. Model services and credentials are user supplied.\n'
+    sdk['Docs/CyMcp080Validation.md']=(ROOT/'Docs/CyMcp080Validation.md').read_bytes()
+    sdk['README.txt']=b'Native CyInsightsCli with CyMCPSDK 0.8.0. Embedded Code Mode and the lazy documentation index are enabled by default, with explicit opt-outs. No Python or JavaScript runtime installation. Use --help, list, describe, invoke and mcp. See Docs/AiIntegration.md. Keep the complete Documentation folder and any shared runtime DLL. Model services and credentials are user supplied.\n'
     archives = []
     for label, entries in (('Unreal-Plugins-Source', plugins), ('AI-SDK',sdk)):
         archive = output/('CyInsights-'+args.version+'-'+label+'.zip')

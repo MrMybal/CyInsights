@@ -5,6 +5,7 @@
 #include "NativeTrace.hpp"
 #include "AiExtendedAnalysis.hpp"
 #include "AppPaths.hpp"
+#include "AiInsight.hpp"
 #include <windows.h>
 #include <iostream>
 #include <fstream>
@@ -21,7 +22,7 @@ BOOL WINAPI Interrupt(DWORD event){if(event==CTRL_C_EVENT||event==CTRL_BREAK_EVE
 void Help(){std::cout<<"CyInsightsCli - native CyMCPSDK "<<cymcp::version<<"\n"
     "  list [--pid PID --document ID | --connection FILE | --url URL | --trace timing.csv]\n"
     "  describe OPERATION\n  invoke OPERATION [--json JSON | --params-file FILE]\n"
-    "  mcp [--pid PID --document ID | --trace timing.csv] [--full]\n"
+    "  mcp [--pid PID --document ID | --trace timing.csv] [--full] [--no-code-mode] [--no-documentation]\n"
     "  providers\n"
     "Instance options apply to invoke/describe/mcp as well. Without an instance,\n"
     "list/describe work offline. --trace analyzes timing CSV with native indexes,\n"
@@ -33,11 +34,14 @@ void Help(){std::cout<<"CyInsightsCli - native CyMCPSDK "<<cymcp::version<<"\n"
     "Existing CyInsightsApp flags and CyCaptureTool pack/inspect/extract remain available.\n";}
 }
 int wmain(int argc,wchar_t** argv){
+    AiInsightSession insight_session;
+    CYMCP_INSIGHT_THREAD_NAME("CyInsights/CLI");
+    CYMCP_INSIGHT_SCOPE("CyInsights/CLI/Run");
     SetConsoleOutputCP(CP_UTF8);SetConsoleCtrlHandler(Interrupt,TRUE);
     try{
         std::vector<std::string> args;for(int i=1;i<argc;++i)args.push_back(std::filesystem::path(argv[i]).u8string());
         if(args.empty()||args[0]=="help"||args[0]=="--help"||args[0]=="-h"){Help();return 0;}
-        const auto command=args[0];uint32_t pid=0;uint64_t document=0;std::filesystem::path trace,connection;bool full=false;std::string operation;NativeJson parameters=NativeJson::object();std::string endpoint_url;
+        const auto command=args[0];uint32_t pid=0;uint64_t document=0;std::filesystem::path trace,connection;bool full=false,code_mode=NativeAiOptions{}.code_mode,documentation=true;std::string operation;NativeJson parameters=NativeJson::object();std::string endpoint_url;
         for(size_t i=1;i<args.size();++i){auto value=[&](){if(i+1>=args.size())throw cymcp::Error("InvalidArguments","Missing option value");return args[++i];};
             if(args[i]=="--pid")pid=static_cast<uint32_t>(std::stoul(value()));
             else if(args[i]=="--document")document=std::stoull(value());
@@ -47,6 +51,10 @@ int wmain(int argc,wchar_t** argv){
             else if(args[i]=="--json")parameters=cymcp::parse_json(value(),65536);
             else if(args[i]=="--params-file")parameters=ReadPrivateJson(std::filesystem::u8path(value()),65536);
             else if(args[i]=="--full")full=true;
+            else if(args[i]=="--code-mode")code_mode=true;
+            else if(args[i]=="--documentation")documentation=true;
+            else if(args[i]=="--no-code-mode")code_mode=false;
+            else if(args[i]=="--no-documentation")documentation=false;
             else if(!args[i].starts_with("-")&&operation.empty())operation=args[i];
             else throw cymcp::Error("InvalidArguments","Unknown option or extra argument");
         }
@@ -83,21 +91,29 @@ int wmain(int argc,wchar_t** argv){
         auto registry=MakeNativeRegistry(catalog,invoke);
         if(command=="list"){std::cout<<NativeJson{{"sdkVersion",cymcp::version},{"operations",registry->describe()}}.dump()<<'\n';return 0;}
         if(command=="describe"){if(operation.empty())throw cymcp::Error("InvalidArguments","Operation required");std::cout<<registry->describe(operation).dump()<<'\n';return 0;}
+        auto resources=std::make_shared<cymcp::ResourceRegistry>(cymcp::Policy::allow_all());
+        wchar_t executable[32768]{};GetModuleFileNameW(nullptr,executable,32768);
+        auto gateway_options=AiGatewayOptions({{"enabled",documentation}},std::filesystem::path(executable).parent_path()/"Documentation",resources);
+        auto gateway_tools=MakeAiGateway(registry,gateway_options,resources,code_mode);
+        if(command=="invoke"&&operation.starts_with("cy_")){
+            auto result=(pid||!endpoint.is_null())?invoke(operation,parameters,context):gateway_tools->invoke(operation,parameters,context);
+            std::cout<<result.dump()<<'\n';return 0;
+        }
         if(command=="invoke"){if(operation.empty())throw cymcp::Error("InvalidArguments","Operation required");std::cout<<registry->invoke(operation,parameters,context).dump()<<'\n';return 0;}
         if(command=="mcp"){
-            cymcp::ToolGateway gateway(registry);auto tools=full?std::shared_ptr<const cymcp::Registry>(registry):gateway.tools();
+            auto tools=full?std::shared_ptr<const cymcp::Registry>(registry):gateway_tools;
             std::shared_ptr<cymcp::Registry> proxy;
-            if(!full&&(pid||!connection.empty())){
+            if(!full&&(pid||!endpoint.is_null())){
                 // Keep result references and their owner in the actual app's
                 // gateway. A second local spool could not read its handles.
                 proxy=std::make_shared<cymcp::Registry>(cymcp::Policy::allow_all());
-                for(const auto& d:gateway.tools()->describe()){auto name=d.at("name").get<std::string>();proxy->add({name,d.at("description"),d.at("inputSchema"),d.value("outputSchema",NativeJson::object()),false,[invoke,name](const auto& p,const auto& c){return invoke(name,p,c);}});}tools=proxy;
+                for(const auto& d:invoke("cy_gateway_catalog",NativeJson::object(),context)){auto name=d.at("name").get<std::string>();proxy->add({name,d.at("description"),d.at("inputSchema"),d.value("outputSchema",NativeJson::object()),false,[invoke,name](const auto& p,const auto& c){return invoke(name,p,c);}});}tools=proxy;
             }
             for(auto name:{"analysis-method","operations"}){
                 auto value=std::make_shared<const std::string>(std::string(name)=="operations"?catalog.dump():EmbeddedAiMethod().Write(-1));
-                cymcp::Resource resource;resource.uri=std::string("cyinsights://")+name;resource.name=name;resource.mime_type="application/json";resource.size=value->size();resource.read=[value](size_t offset,size_t length,const auto&){return value->substr(std::min(offset,value->size()),length);};gateway.resources()->add(std::move(resource));
+                cymcp::Resource resource;resource.uri=std::string("cyinsights://")+name;resource.name=name;resource.mime_type="application/json";resource.size=value->size();resource.read=[value](size_t offset,size_t length,const auto&){return value->substr(std::min(offset,value->size()),length);};resources->add(std::move(resource));
             }
-            cymcp::McpServerOptions options;options.resources=gateway.resources();cymcp::McpServer server(*tools,"CyInsights",options);
+            cymcp::McpServerOptions options;if(!proxy)options.resources=resources;cymcp::McpServer server(*tools,"CyInsights",options);
             // The daemon uses SDK JSON-RPC cancellation. Let console Ctrl+C
             // terminate an idle stdio daemon instead of swallowing it while
             // the SDK is waiting for the next input line.

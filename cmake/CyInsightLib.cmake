@@ -15,7 +15,15 @@ if(NOT CyInsightLib_FOUND)
         GIT_TAG bc844721f2c1be0d037cc506be4f7d0d921329a4
         GIT_SUBMODULES "")
     # FETCHCONTENT_SOURCE_DIR_CYINSIGHTLIB may point to a local checkout for offline builds.
-    FetchContent_MakeAvailable(CyInsightLib)
+    function(cyinsights_provide_insight)
+        if(CYMCP_ENABLE_INSIGHT)
+            set(BUILD_SHARED_LIBS ON)
+            set(CYINSIGHTLIB_ENABLED ON)
+            set(CYINSIGHTLIB_INSTALL ON)
+        endif()
+        FetchContent_MakeAvailable(CyInsightLib)
+    endfunction()
+    cyinsights_provide_insight()
 endif()
 
 if(NOT TARGET CyInsightLib::CyInsightLib OR NOT TARGET CyInsightLib::Trace)

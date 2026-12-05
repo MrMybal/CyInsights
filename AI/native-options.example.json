@@ -1,0 +1,14 @@
+{
+  "accessProfile": "local_controlled",
+  "compact": true,
+  "codeMode": true,
+  "documentation": {
+    "enabled": true,
+    "exposeResources": true
+  },
+  "diskSpool": true,
+  "retentionSeconds": 300,
+  "chunkKiB": 32,
+  "spoolMiB": 256,
+  "performance": false
+}

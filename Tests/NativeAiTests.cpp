@@ -42,8 +42,8 @@ int main(int argc,char** argv){try{
         if(tokenRequired){cymcp::McpClient unauthenticated(url);Fails([&]{unauthenticated.connect();});}
         else Check(!endpoint.contains("token"),"Address-only profile does not create a token");
         cymcp::McpClient client(url,endpoint.value("token",std::string()));client.connect();
-        auto tools=client.list_tools();Check(tools.size()==5,"HTTP compact MCP discovery");
-        auto read=client.call_tool("cy_tools_call",{{"name","get_state"},{"arguments",NativeJson::object()}});
+        auto tools=client.list_tools();Check(tools.size()==(endpoint.value("codeMode",false)?6:5),"HTTP compact MCP discovery");
+        auto read=client.call_tool("cy_tools_call",{{"name","app.get_state"},{"arguments",NativeJson::object()}});
         Check(!read.value("isError",false),"HTTP MCP reads the actual application");
         auto state=CallNativeInstance(pid,0,"get_state",NativeJson::object());const bool allowed=state["permissions"]["appControl"];
         cymcp::HttpRequest wrongRoute;wrongRoute.method="POST";wrongRoute.url=url;wrongRoute.headers["Content-Type"]="application/json";
@@ -52,10 +52,10 @@ int main(int argc,char** argv){try{
         auto rejected=cymcp::HttpClient().perform(wrongRoute);
         Check(rejected.status==400,"MCP route rejects ordinary SDK commands");
         Check(CallNativeInstance(pid,0,"get_state",NativeJson::object())["exactFunction"]==state["exactFunction"],"Wrong-route SDK commands never change app state");
-        auto changed=client.call_tool("cy_tools_call",{{"name","filter_function"},{"arguments",{{"function","HttpProfileTest"}}}});
+        auto changed=client.call_tool("cy_tools_call",{{"name","view.filter_function"},{"arguments",{{"function","HttpProfileTest"}}}});
         Check(changed.value("isError",false)!=allowed,"HTTP mutation follows the selected profile");
         if(allowed)Check(CallNativeInstance(pid,0,"get_state",NativeJson::object())["exactFunction"]=="HttpProfileTest","HTTP mutation changed real UI state");
-        auto invalid=client.call_tool("cy_tools_call",{{"name","filter_function"},{"arguments",{{"function",12}}}});
+        auto invalid=client.call_tool("cy_tools_call",{{"name","view.filter_function"},{"arguments",{{"function",12}}}});
         Check(invalid.value("isError",false),"Free access still validates tool arguments");
         std::cout<<checks<<" real HTTP profile checks passed\n";return 0;
     }
@@ -88,6 +88,8 @@ int main(int argc,char** argv){try{
         auto directory=root/NativeAccessProfileName(profile);WritePrivateJson(directory/"options.json",o.Json());
         {NativeAi saved(catalog,NativeJson::object(),directory,[](const auto&,const auto&,const auto&){return NativeJson::object();});Check(saved.options.access_profile==profile,"Explicit profile survives configuration loading");}
     }
+    Check(NativeAiOptions{}.documentation.at("enabled"),"Documentation index enabled by default without reading bodies");
+    Check(!NativeAiOptions::From({{"codeMode",false},{"documentation",{{"enabled",false}}}}).code_mode,"Explicit Code Mode opt-out survives");
     Fails([&]{NativeAiOptions::From({{"accessProfile","invalid-explicit-choice"}});});
     WritePrivateJson(root/"unknown-options"/"options.json",{{"accessProfile","unknown"}});
     {NativeAi guarded(catalog,NativeJson::object(),root/"unknown-options",[](const auto&,const auto&,const auto&){return NativeJson::object();});Check(guarded.RequiresToken()&&guarded.ControlsOperations(),"Malformed explicit choices never fall back to Free");Check(ReadPrivateJson(root/"unknown-options"/"options.json")["accessProfile"]=="unknown","Malformed settings are preserved for repair");}
@@ -100,7 +102,7 @@ int main(int argc,char** argv){try{
         Check(host.registry->size()==48,"All business and native utility operations registered");
         Fails([&]{host.Invoke("filter_function",{{"function","X"}});});allowed=true;Check(host.Invoke("filter_function",{{"function","PERF_INPUT_SECRET"}})["accepted"],"Authorized business handler");
         Fails([&]{host.Invoke("filter_function",{{"function",12}});});Fails([&]{host.Invoke("capture_probe",{{"ipv4","not-an-ip"}});});
-        auto methods=host.gateway->tools()->describe();Check(methods.size()==5,"Compact discovery contains five gateway operations");
+        auto methods=host.gateway_tools->describe();Check(methods.size()==(host.options.code_mode?6:5),"Compact discovery contains only configured gateway operations");
         cymcp::CallContext alice,bob;alice.principal="alice";bob.principal="bob";
         std::string large;for(int i=0;i<100000;++i)large+="é🙂 native trace data\n";
         auto ref=host.resources->store_stream([&](auto& out,const auto& c){for(size_t n=0;n<large.size();n+=4096){c.cancellation.check();out.write(large.data()+n,std::streamsize(std::min(size_t(4096),large.size()-n)));}},"text/plain",alice);
@@ -133,7 +135,7 @@ int main(int argc,char** argv){try{
             independent.handler=[&](const auto& p,const auto& c){return freeMcp.handle(p,c);};
             auto sdkToken=cymcp::random_token();cymcp::LocalHttpServer sdk(sdkToken,[&](const auto&,const auto& c){return host.Invoke("get_state",NativeJson::object(),c);},4,cymcp::provider_message_limit,independent);
             auto base="http://127.0.0.1:"+std::to_string(sdk.start());Discovery({{"url",base+"/mcp"},{"requiresToken",false},{"token",sdkToken}});
-            cymcp::McpClient freeClient(base+"/mcp");freeClient.connect();Check(!freeClient.call_tool("cy_tools_call",{{"name","get_state"},{"arguments",NativeJson::object()}}).value("isError",false),"Separate Free MCP invokes an exposed operation without SDK credentials");
+            cymcp::McpClient freeClient(base+"/mcp");freeClient.connect();Check(!freeClient.call_tool("cy_tools_call",{{"name","app.get_state"},{"arguments",NativeJson::object()}}).value("isError",false),"Separate Free MCP invokes an exposed operation without SDK credentials");
             cymcp::HttpRequest command;command.method="POST";command.url=base+"/v1";command.body="{}";command.headers["Content-Type"]="application/json";
             Check(cymcp::HttpClient().perform(command).status==401,"Free MCP does not unlock a separately authenticated SDK API");
             command.headers["Authorization"]="Bearer "+sdkToken;Check(cymcp::HttpClient().perform(command).status==200,"The SDK API retains its original token authentication");
@@ -146,6 +148,21 @@ int main(int argc,char** argv){try{
         cymcp::McpServer remoteServer(*remoteRegistry);auto token=cymcp::random_token();cymcp::LocalHttpServer http(token,[&](const auto& request,const auto& c){return remoteServer.handle(request,c);});auto port=http.start();_putenv_s("CYINSIGHTS_REMOTE_TEST_TOKEN",token.c_str());
         NativeJson config={{"url","http://127.0.0.1:"+std::to_string(port)+"/mcp"},{"tokenEnv","CYINSIGHTS_REMOTE_TEST_TOKEN"},{"allowTools",{"echo","failure"}},{"notifications",false}};
         cymcp::Cancellation remotePermission;auto merged=ConnectNativeRemote(host.registry,config,remotePermission,30,false);Check(!merged->invoke("remote.echo",NativeJson::object()).value("isError",false),"Explicitly allowed remote tool works");Fails([&]{merged->invoke("remote.failure",NativeJson::object());});Fails([&]{merged->invoke("remote.unlisted",NativeJson::object());});remotePermission.cancel();Fails([&]{merged->invoke("remote.echo",NativeJson::object());});merged.reset();_putenv_s("CYINSIGHTS_REMOTE_TEST_TOKEN","");http.stop();host.Stop();
+    }
+    for(bool code:{false,true}) {
+#if !CYMCP_HAS_CODE_MODE
+        if(code)continue;
+#endif
+        auto path=root/(code?"gateway-code":"gateway-plain");
+        WritePrivateJson(path/"options.json",{{"codeMode",code},{"documentation",{{"enabled",true}}}});
+        NativeAi host(catalog,NativeJson::object(),path,handler);
+        Check(host.Tools()->size()==(code?6:5),"Configured bootstrap size");
+        Check(host.Invoke("cy_tools_search",{{"view","categories"}}).at("total_functions")==48,"All native tools categorized");
+        if(code)Check(host.Invoke("cy_tools_execute",{{"code","const a=await tools.call('app.get_state',{}); const b=await tools.call('app.get_metadata',{});return a.accepted&&b.accepted;"}}).at("calls")==2,"Native Code Mode chains business APIs");
+        else Fails([&]{host.Invoke("cy_tools_execute",{{"code","return 1;"}});});
+        host.Start(0);auto endpoint=ReadPrivateJson(path/("connection-"+std::to_string(GetCurrentProcessId())+".json"));
+        cymcp::McpClient client(endpoint.at("url"));client.connect();Check(client.list_tools().size()==(code?6:5),"HTTP exposes configured gateway");
+        if(code)Check(!client.call_tool("cy_tools_execute",{{"code","return (await tools.call('app.get_state',{})).accepted;"}}).value("isError",false),"HTTP executes embedded JavaScript");
     }
     auto interrupted=cymcp::random_token(16);WritePrivateJson(root/"host"/"jobs"/(interrupted+".json"),{{"id",interrupted},{"owner",cymcp::sha256("alice")},{"state","running"},{"pid",0},{"operation","get_state"}});const auto beforeRecovery=calls.load();
     auto committed=cymcp::random_token(16);WritePrivateJson(root/"host"/"jobs"/(committed+".json"),{{"id",committed},{"owner",cymcp::sha256("alice")},{"state","running"},{"pid",0},{"operation","get_state"}});WritePrivateJson(root/"host"/"jobs"/(committed+".result"),{{"committedBeforeCrash",true}});

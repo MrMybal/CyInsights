@@ -1,10 +1,99 @@
 # Native assistant, CLI and MCP
 
-CyInsights embeds **CyMCPSDK 0.7.5**, revision
-`35d2d4fd85982d3d0ba278594e85fa37f325b4f2`, compiled from the local source
+CyInsights embeds **CyMCPSDK 0.8.0**, revision
+`ba03f643fd8173f9aae4e0b1b0e9c313300fe3a5`, compiled from the local source
 snapshot in `ThirdParty/CyMCPSDK`. No Python runtime or CyToolsCore installation
 is required. The Unreal recording plugin and Quest APK remain separate; this
 integration concerns the Windows desktop profiler.
+
+## CyMCPSDK 0.8.0 configuration
+
+`options.json` in the document's private AI directory accepts the independent
+options below. Restart the application after changing them. See
+[`AI/native-options.example.json`](../AI/native-options.example.json).
+
+| Option | Default | Effect |
+| --- | --- | --- |
+| `compact` | `true` | Five discovery tools, complete schemas on demand |
+| `codeMode` | `true` when compiled in | Six tools including embedded `cy_tools_execute`; requires `CYMCP_BUILD_CODE_MODE=ON` |
+| `documentation.enabled` | `true` | Metadata-only documentation discovery |
+| `documentation.exposeResources` | `true` when enabled | Explicitly register installed AI guide, full CyDoc data and manifest for lazy reading |
+| `documentation.entries` | Installed documentation links | Optional array of `id`, `title`, `uri`, `kind`, `format`, `mimeType`, `description`, `language`, `version` |
+
+`codeMode` or a nonempty documentation index selects a gateway even when
+`compact:false`. A build without Code Mode rejects its activation explicitly.
+`CYMCP_BUILD_CODE_MODE` defaults to ON. Explicit saved `false` values remain opt-outs; configurations missing either option inherit the enabled defaults. QuickJS-NG 0.18.0 is statically linked
+at pinned commit `d7215b0ad3fc2c562e8317fd9bca058fd4863804`; an offline checkout
+can be supplied with `CYMCP_QUICKJS_SOURCE_DIR`. There is no JavaScript runtime
+process, Node.js or shell at execution time.
+
+Discovery uses exactly one qualified name per operation. Categories are `app`,
+`analysis`, `timing`, `gpu`, `tasks`, `counters`, `activities`, `comparison`,
+`capture`, `view`, `jobs`, `resources` and optional `remote`. The original 48
+business/utility contracts remain authoritative. Direct CLI/SDK names such as
+`get_state` and the full catalogue remain compatible; gateway clients use
+`app.get_state`. Search never sends all schemas or executes a business operation.
+
+```json
+{"view":"categories"}
+{"category":"timing","query":"hotspot"}
+```
+
+Pass those arguments to `cy_tools_search`, then request only the required schema
+with `cy_tools_describe({"name":"timing.hotspots"})`.
+
+```json
+{"name":"timing.hotspots","arguments":{},"grep":{"text":"Work","ignore_case":true,"limit":10,"context_lines":1}}
+```
+
+Pass this to `cy_tools_call`. Native SDK grep retains the complete result once
+and returns bounded matches. Continue with `cy_resources_grep` using
+`uri: resource.uri`, `cursor: nextCursor` and **identical** grep options until
+`complete:true`. Never reexecute a command to read its next page. Matching is
+literal with optional ASCII case folding; limits are 1–100 matches and 0–5
+context lines. Resources retain their principal, TTL, quotas and cancellation.
+`ResultFilterFailed` means execution completed but result filtering failed;
+do not retry a mutation automatically.
+
+With Code Mode enabled, call `cy_tools_execute` with:
+
+```json
+{"code":"const s=await tools.call('app.get_state',{}); const m=await tools.call('app.get_metadata',{}); return {state:s,metadata:m};"}
+```
+
+Only `{result,calls}` is returned. Native calls are sequential by default and
+retain the original policy, schema validation and CallContext. Errors/cancellation
+do not undo completed actions. SDK VM limits remain the defaults (64 MiB memory,
+256 KiB stack, 5 s active execution); awaited native calls do not consume this
+time budget. Recursion, host filesystem/network, modules and processes are absent.
+
+`cy_tools_search({"view":"documentation"})` discovers the AI guide and CyDoc
+reader. The reader link is opened by the client; the SDK does not download it.
+The explicitly registered `cyinsights://documentation/ai`, `.../manual-data`
+and `.../manifest` resources can be read/grepped through `cy_resources_*`.
+`manual-data` is the complete CyDoc text bundle, including both languages.
+Registration inspects file metadata only; bytes are read on demand. Changed
+files require restarting the connection. Custom PDF, HTML, OpenAPI, Markdown,
+CyDoc or custom format labels remain links unless a host resource exists for
+the exact URI. No custom link grants file or network access.
+
+Codex app-server and API providers receive dynamic gateway tools. Other CLI/ACP
+providers use their native MCP configuration. Enable the bridge and use its
+generated connection; the assistant's **Native MCP settings JSON** accepts the
+adapter's `mcp_config_file` or `mcp_servers`. No automatic fallback occurs after
+an Unsupported response. The stdio CLI proxy obtains the application's actual
+five/six gateway schemas and forwards resource tools to that same owner, including
+with `--url`. Offline/headless MCP enables both by default, with `--no-code-mode` and `--no-documentation` opt-outs;
+retained headless results live for the duration of that MCP process.
+
+`CYMCP_ENABLE_INSIGHT=ON` links SDK and host instrumentation to the application's
+shared CyInsightLib 0.1.1 runtime. Set `CYINSIGHTS_TRACE_FILE` to opt into one
+process-wide capture. Its parent directory must exist. The host owns the session
+before creating producers and destroys it after joining them. Names are static;
+arguments, scripts, document links, principals and results are excluded. Ship
+the common DLL and MIT licenses alongside Windows executables. The portable
+gateway is independently buildable on Windows, Linux and Android via
+`Tests/AiGateway`; this does not add Linux/Android backends to the Win32 GUI.
 
 ## Integrated assistant
 
@@ -160,7 +249,7 @@ TTL and explicit refresh. No custom MCP framing or authentication parser is used
 
 The existing HTTP listener publishes `GET /.well-known/cymcp` through the SDK's
 `LocalMcpEndpoint`. The response contains exactly the application/server name
-`CyInsights`, MCP server version `0.7.5` (SDK version), protocol `mcp`, path `/mcp`
+`CyInsights`, MCP server version `0.8.0` (SDK version), protocol `mcp`, path `/mcp`
 and the active profile's `requiresToken` boolean. It needs no token, including in
 Protected and Token only, and contains no credentials, catalogue or trace state.
 It is not cached. Origin/Host checks remain active.
@@ -260,3 +349,23 @@ python Tests/NativeAiE2E.py --binaries bin/WindowsDistribution --tests build/Win
 The end-to-end fixture tests streaming/tool protocol plumbing against the real
 application, cancellation, history restoration, CLI and external MCP. It does
 not claim a paid/provider inference test. No GitHub workflow is needed.
+
+Portable gateway and SDK regressions can also be built without the Windows GUI:
+
+```sh
+cmake -S Tests/AiGateway -B build/Gateway080 -DCYMCP_BUILD_CODE_MODE=ON
+cmake --build build/Gateway080 --parallel 4
+ctest --test-dir build/Gateway080 --output-on-failure --parallel 6
+```
+
+Repeat with `CYMCP_BUILD_CODE_MODE=OFF` in a separate build directory. Optional
+`CYMCP_ENABLE_INSIGHT=ON` tests shared-session privacy as well. Android builds use
+the NDK toolchain, `ANDROID_ABI=arm64-v8a`, `ANDROID_PLATFORM=android-26` and
+`ANDROID_STL=c++_static`. On the device, pass a copied `operations.json` as the
+first argument to `CyAiGatewayTests`; no application APK is installed.
+
+`Tests/NativeGatewayE2E.py --binaries BIN --output OWNED_TEST_DIRECTORY`
+validates the actual application, paginated results, documentation, and native
+stdio MCP via both PID and URL. Add `--code-mode` for the instrumented build's
+embedded execution. It uses its own portable application copy and closes it.
+See [0.8.0 local validation](CyMcp080Validation.md) for the performed checks.

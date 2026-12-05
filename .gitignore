@@ -20,6 +20,8 @@ AI/runtime/
 .ssh/
 .idea/
 .local/
+/.local-cymcp080/
+/.build-cymcp*/
 .gitleaks-report*
 *gitleaks-report.json
 *.pfx

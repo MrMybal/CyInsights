@@ -11,7 +11,7 @@ using J=NativeJson;
 namespace {
 J Schema(J s){
     if(s.is_object())for(auto it=s.begin();it!=s.end();){
-        // Pattern constraints are still checked by the host below. SDK 0.7 uses
+        // Pattern constraints are still checked by the host below. The SDK uses
         // a closed schema profile, so don't advertise unsupported validation.
         if(it.key()=="pattern"||it.key().starts_with("x-")||it.key()=="$schema")it=s.erase(it);
         else {it.value()=Schema(it.value());++it;}
@@ -108,8 +108,8 @@ cymcp::LocalAccessProfile NativeAccessProfileFrom(const std::string& name){
         if(name==NativeAccessProfileName(profile))return profile;
     throw cymcp::Error("InvalidOptions","Unknown local MCP access profile");
 }
-J NativeAiOptions::Json()const{return {{"accessProfile",NativeAccessProfileName(access_profile)},{"compact",compact},{"diskSpool",disk_spool},{"notifications",notifications},{"performance",performance},{"cacheSeconds",cache_seconds},{"retentionSeconds",retention_seconds},{"chunkKiB",chunk_kib},{"spoolMiB",spool_mib},{"contextKiB",context_kib}};}
-NativeAiOptions NativeAiOptions::From(const J& p){NativeAiOptions o;if(p.contains("accessProfile"))o.access_profile=NativeAccessProfileFrom(p.at("accessProfile").get<std::string>());o.compact=p.value("compact",true);o.disk_spool=p.value("diskSpool",true);o.notifications=p.value("notifications",true);o.performance=p.value("performance",false);o.cache_seconds=std::clamp(p.value("cacheSeconds",30),0,3600);o.retention_seconds=std::clamp(p.value("retentionSeconds",300),10,86400);o.chunk_kib=std::clamp(p.value("chunkKiB",32),1,256);o.spool_mib=std::clamp(p.value("spoolMiB",256),16,4096);o.context_kib=std::clamp(p.value("contextKiB",size_t(128)),size_t(0),size_t(16384));return o;}
+J NativeAiOptions::Json()const{return {{"accessProfile",NativeAccessProfileName(access_profile)},{"compact",compact},{"diskSpool",disk_spool},{"notifications",notifications},{"performance",performance},{"cacheSeconds",cache_seconds},{"retentionSeconds",retention_seconds},{"chunkKiB",chunk_kib},{"spoolMiB",spool_mib},{"contextKiB",context_kib},{"codeMode",code_mode},{"documentation",documentation}};}
+NativeAiOptions NativeAiOptions::From(const J& p){NativeAiOptions o;o.code_mode=p.value("codeMode",o.code_mode);o.documentation=p.value("documentation",o.documentation);if(!o.documentation.is_object())throw cymcp::Error("InvalidOptions","documentation must be an object");if(p.contains("accessProfile"))o.access_profile=NativeAccessProfileFrom(p.at("accessProfile").get<std::string>());o.compact=p.value("compact",true);o.disk_spool=p.value("diskSpool",true);o.notifications=p.value("notifications",true);o.performance=p.value("performance",false);o.cache_seconds=std::clamp(p.value("cacheSeconds",30),0,3600);o.retention_seconds=std::clamp(p.value("retentionSeconds",300),10,86400);o.chunk_kib=std::clamp(p.value("chunkKiB",32),1,256);o.spool_mib=std::clamp(p.value("spoolMiB",256),16,4096);o.context_kib=std::clamp(p.value("contextKiB",size_t(128)),size_t(0),size_t(16384));return o;}
 NativeAi::NativeAi(const J& catalog,const J& method,const std::filesystem::path& directory,NativeHandler h):directory_(directory),native_(std::move(h)){
     cymcp::private_directory(directory_);
     try{
@@ -134,11 +134,19 @@ NativeAi::NativeAi(const J& catalog,const J& method,const std::filesystem::path&
     auto definitions=std::make_shared<const std::string>(catalog.dump(2));auto contract=guide;contract.uri="cyinsights://operations";contract.name="Application operation reference";contract.size=definitions->size();contract.read=[definitions](size_t a,size_t n,const auto&){return definitions->substr(std::min(a,definitions->size()),n);};resources->add(contract);
     registry->replace({"read_resource","Read an exposed resource URI, including bounded chunks from retained results. Never traverses the filesystem.",registry->describe("read_resource").at("inputSchema"),{{"type","object"}},true,[this](const J& p,const auto& c){return resources->read(p.at("uri"),c);}});
     registry->replace({"grep_resources","Literal streaming grep over explicitly exposed text resources; no filesystem traversal.",registry->describe("grep_resources").at("inputSchema"),{{"type","object"}},true,[this](const J& p,const auto& c){return resources->grep(p.at("text"),p.value("ignoreCase",false),p.value("cursor",""),c);}});
-    jobs_=std::make_unique<AiJobs>(directory_/"jobs",[this](const auto& op,const J& p,const auto& c){return registry->invoke(op,p,c);},resources);jobs_->Register(*registry);
-    cymcp::ToolGatewayOptions go;go.resources=ro;gateway=std::make_unique<cymcp::ToolGateway>(registry,go,resources);
+    jobs_=std::make_unique<AiJobs>(directory_/"jobs",[this](const auto& op,const J& p,const auto& c){
+        return op.find('.')==std::string::npos?registry->invoke(op,p,c):CategorizedAiRegistry(registry)->invoke(op,p,c);
+    },resources);jobs_->Register(*registry);
+    wchar_t executable[32768]{};GetModuleFileNameW(nullptr,executable,32768);
+    gateway_options_=AiGatewayOptions(options.documentation,std::filesystem::path(executable).parent_path()/"Documentation",resources);
+    gateway_options_.resources=ro;
+    gateway_tools=MakeAiGateway(registry,gateway_options_,resources,options.code_mode);
 }
 NativeAi::~NativeAi(){Shutdown();}
-std::shared_ptr<const cymcp::Registry> NativeAi::Tools()const{return options.compact?gateway->tools():registry;}
+std::shared_ptr<const cymcp::Registry> NativeAi::Tools()const{return options.compact||options.code_mode||!gateway_options_.documentation.empty()?gateway_tools:registry;}
+std::shared_ptr<const cymcp::Registry> NativeAi::ToolsFor(std::shared_ptr<const cymcp::Registry> r)const {
+    return options.compact||options.code_mode||!gateway_options_.documentation.empty()?MakeAiGateway(r,gateway_options_,resources,options.code_mode):r;
+}
 void NativeAi::Start(uint64_t document){
     if(http_)return;transport_=cymcp::Cancellation{};token_=RequiresToken()?cymcp::random_token():std::string();cymcp::McpServerOptions mo;mo.resources=resources;mo.cache_ttl=std::chrono::seconds(options.cache_seconds);mo.performance=performance;if(options.notifications)mo.changes=changes;
     mcp_=std::make_unique<cymcp::McpServer>(*Tools(),"CyInsights",mo);
@@ -155,7 +163,7 @@ void NativeAi::Start(uint64_t document){
     std::unique_ptr<cymcp::LocalHttpServer> server;
     if(RequiresToken())server=std::make_unique<cymcp::LocalHttpServer>(token_,sdk_endpoint,4,cymcp::provider_message_limit,identity);
     else server=std::make_unique<cymcp::LocalHttpServer>(cymcp::LocalHttpServer::UnauthenticatedLoopback{},sdk_endpoint,4,cymcp::provider_message_limit,identity);
-    auto port=server->start();auto base="http://127.0.0.1:"+std::to_string(port);connection_={{"sdkVersion",cymcp::version},{"pid",GetCurrentProcessId()},{"document",document},{"url",base+"/mcp"},{"discoveryUrl",base+"/.well-known/cymcp"},{"serverName","CyInsights"},{"serverVersion",cymcp::version},{"accessProfile",NativeAccessProfileName(options.access_profile)},{"requiresToken",RequiresToken()},{"controlledOperations",ControlsOperations()}};
+    auto port=server->start();auto base="http://127.0.0.1:"+std::to_string(port);connection_={{"sdkVersion",cymcp::version},{"pid",GetCurrentProcessId()},{"document",document},{"url",base+"/mcp"},{"discoveryUrl",base+"/.well-known/cymcp"},{"serverName","CyInsights"},{"serverVersion",cymcp::version},{"accessProfile",NativeAccessProfileName(options.access_profile)},{"requiresToken",RequiresToken()},{"controlledOperations",ControlsOperations()},{"codeMode",options.code_mode},{"documentation",!gateway_options_.documentation.empty()}};
     if(RequiresToken())connection_["token"]=token_;
     connection_path_=directory_/("connection-"+std::to_string(GetCurrentProcessId())+".json");WritePrivateJson(connection_path_,connection_);http_=std::move(server);
 }
@@ -174,7 +182,18 @@ void NativeAi::UpdateState(const J& state){
     auto text=std::make_shared<const std::string>(state.dump());cymcp::Resource r;r.uri="cyinsights://state";r.name="Current document state";r.mime_type="application/json";r.size=text->size();r.cache_ttl=std::chrono::seconds(options.cache_seconds);r.read=[text](size_t a,size_t n,const auto&){return text->substr(std::min(a,text->size()),n);};resources->replace(std::move(r));
 }
 J NativeAi::Connection()const {auto j=connection_;j.erase("token");return j;}
-J NativeAi::Invoke(const std::string& op,const J& p,cymcp::CallContext c){c.cancellation.ancestors.push_back(lifetime_.flag);for(const auto* name:{"cy_tools_search","cy_tools_describe","cy_tools_call","cy_resources_read","cy_resources_grep"})if(op==name)return gateway->tools()->invoke(op,p,c);return registry->invoke(op,p,c);}
+J NativeAi::Invoke(const std::string& op,const J& p,cymcp::CallContext c){
+    c.cancellation.ancestors.push_back(lifetime_.flag);
+    c.cancellation.check();
+    if(op=="cy_gateway_catalog")return gateway_tools->describe();
+    if(op.starts_with("cy_")) {
+        if(op=="cy_tools_execute"&&!options.code_mode)throw cymcp::Error("Unsupported","Code Mode is disabled");
+        auto args=p;if((op=="cy_tools_call"||op=="cy_tools_describe")&&args.contains("name"))args["name"]=QualifiedAiName(args.at("name").get<std::string>());
+        return gateway_tools->invoke(op,args,c);
+    }
+    if(op.find('.')!=std::string::npos)return CategorizedAiRegistry(registry)->invoke(op,p,c);
+    return registry->invoke(op,p,c);
+}
 J CallNativeInstance(uint32_t pid,uint64_t document,const std::string& op,const J& p,const cymcp::CallContext& c){
     std::wstring name=L"\\\\.\\pipe\\CyInsights.AI."+std::to_wstring(pid);if(document)name+=L"."+std::to_wstring(document);
     HANDLE pipe=INVALID_HANDLE_VALUE;const auto connect_deadline=cymcp::Clock::now()+std::chrono::seconds(2);

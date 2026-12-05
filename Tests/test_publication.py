@@ -30,6 +30,15 @@ class PublicationChecks(unittest.TestCase):
             self.assertTrue(result)
             self.assertNotIn(candidate.decode(), str(result))
 
+    def test_upstream_redaction_fixture_does_not_exempt_secrets(self):
+        name='ThirdParty/CyMCPSDK/tests/core_tests.cpp'
+        data=(MODULE.parents[1]/name).read_bytes()
+        self.assertFalse(publication.content_issues(name,data))
+        self.assertTrue(publication.content_issues('App/example.cpp',data))
+        self.assertTrue(publication.content_issues(name,data+b'ghp_'+b'a'*36))
+        actual=b'-----BEGIN '+b'PRIVATE KEY-----\n'+b'a'*64
+        self.assertTrue(publication.content_issues(name,data+actual))
+
     def test_history_and_commit_messages(self):
         original = publication.ROOT
         with tempfile.TemporaryDirectory(prefix='cy-publication-test-') as directory:

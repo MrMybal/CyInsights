@@ -3,7 +3,7 @@
     <td width="300" align="left" valign="top">
       <a href="https://mrmybal.github.io/CyInsights/?lang=fr">Présentation</a><br>
       <a href="https://mrmybal.github.io/CyInsights/Documentation.html#/fr/welcome">Manuel</a><br>
-      <a href="https://github.com/MrMybal/CyInsights/releases/download/v0.2.2-alpha.11/CyInsights-v0.2.2-alpha.11-Documentation.zip">Manuel hors ligne (EN/FR)</a><br>
+      <a href="https://github.com/MrMybal/CyInsights/releases/download/v0.2.2-alpha.12/CyInsights-v0.2.2-alpha.12-Documentation.zip">Manuel hors ligne (EN/FR)</a><br>
       <a href="https://github.com/MrMybal/CyInsights">GitHub</a><br><br>
       <sub>README</sub><br>
       <a href="README.md">English</a> · <a href="README.fr.md">Français</a>
@@ -13,8 +13,8 @@
     </td>
     <td width="300" align="right" valign="top">
       <p><sub>Licence de l’application</sub><br><a href="LICENSE"><strong>AGPL-3.0-or-later</strong></a></p>
-      <p><sub>Version</sub><br><a href="Docs/Release-0.2.2-alpha.11.fr.md"><strong>0.2.2-alpha.11</strong></a><br><strong>ALPHA</strong></p>
-      <p><a href="https://github.com/MrMybal/CyInsights/releases/tag/v0.2.2-alpha.11"><strong>Télécharger</strong></a><br><sub>Windows x64 · Quest arm64</sub></p>
+      <p><sub>Version</sub><br><a href="Docs/Release-0.2.2-alpha.12.fr.md"><strong>0.2.2-alpha.12</strong></a><br><strong>ALPHA</strong></p>
+      <p><a href="https://github.com/MrMybal/CyInsights/releases/tag/v0.2.2-alpha.12"><strong>Télécharger</strong></a><br><sub>Windows x64 · Quest arm64</sub></p>
     </td>
   </tr>
 </table>
@@ -33,11 +33,11 @@ extensibles, sans dépendance Unreal. Elle se construit et s'installe seule.
 Ses sources sont maintenues dans ce dépôt séparé ; CyInsights l'utilise comme
 [dépendance externe](Docs/CyInsightLib.md). CyInsights ouvre directement les `.cytrace` : temps CPU/GPU, compteurs et journal de logs/événements personnalisés, sans analyseur Unreal pour ce format.
 
-> **ALPHA · 0.2.2-alpha.11**
+> **ALPHA · 0.2.2-alpha.12**
 >
 > Une version expérimentale destinée aux essais et aux retours ; certains lecteurs
 > et parcours matériels restent incomplets. Consultez les
-> [notes de version et limites documentées](Docs/Release-0.2.2-alpha.11.fr.md).
+> [notes de version et limites documentées](Docs/Release-0.2.2-alpha.12.fr.md).
 
 [![Timeline CPU/GPU de CyInsights avec frames synchronisées et étapes GPU Quest enregistrées](Docs/Images/cyinsights-timeline.png)](Docs/Images/cyinsights-timeline.png)
 
@@ -100,8 +100,8 @@ personnalisés ne fonctionnent pas universellement sur les jeux commerciaux non 
 
 Setup propose `%LOCALAPPDATA%/Programs/CyInsights` et laisse choisir un autre dossier. Les installations existantes restent à leur emplacement. Voir [le changement de dossier et les destinations occupées](Docs/Updates.md).
 
-1. Choisissez l’[installateur Windows (.exe)](https://github.com/MrMybal/CyInsights/releases/download/v0.2.2-alpha.11/CyInsights-0.2.2-alpha.11-win-x64-setup.exe)
-   ou l’[édition portable (.zip)](https://github.com/MrMybal/CyInsights/releases/download/v0.2.2-alpha.11/CyInsights-0.2.2-alpha.11-win-x64-portable.zip).
+1. Choisissez l’[installateur Windows (.exe)](https://github.com/MrMybal/CyInsights/releases/download/v0.2.2-alpha.12/CyInsights-0.2.2-alpha.12-win-x64-setup.exe)
+   ou l’[édition portable (.zip)](https://github.com/MrMybal/CyInsights/releases/download/v0.2.2-alpha.12/CyInsights-0.2.2-alpha.12-win-x64-portable.zip).
 2. Lancez Setup pour une installation utilisateur avec des raccourcis dans le
    menu Démarrer, ou extrayez **toute l’archive portable** et lancez
    `CyInsightsApp.exe`. L’édition portable conserve ses réglages, disposition,
@@ -118,7 +118,7 @@ Le pont CSV des timings reste disponible si la préparation native ne peut pas
 aboutir. Aucun binaire Unreal n’est livré. Consultez le
 [guide de premier lancement et de packaging](Docs/GitHubRelease.md).
 
-Les [empreintes des éditions Windows](https://github.com/MrMybal/CyInsights/releases/download/v0.2.2-alpha.11/SHA256SUMS.txt)
+Les [empreintes des éditions Windows](https://github.com/MrMybal/CyInsights/releases/download/v0.2.2-alpha.12/SHA256SUMS.txt)
 couvrent tous les paquets de la release. Le manifeste de release indique le
 commit source exact.
 
@@ -128,13 +128,13 @@ de bureau Linux/macOS n’est fourni.
 ### Quest : CyInsightOVR
 
 1. Installez **un seul** APK Android arm64 :
-   [Standard](https://github.com/MrMybal/CyInsights/releases/download/v0.2.2-alpha.11/CyInsights-v0.2.2-alpha.11-Quest-Standard-arm64.apk)
-   ou [Vulkan — heatmap et compteurs de draw calls expérimentaux](https://github.com/MrMybal/CyInsights/releases/download/v0.2.2-alpha.11/CyInsights-v0.2.2-alpha.11-Quest-Vulkan-arm64.apk).
+   [Standard](https://github.com/MrMybal/CyInsights/releases/download/v0.2.2-alpha.12/CyInsights-v0.2.2-alpha.12-Quest-Standard-arm64.apk)
+   ou [Vulkan — heatmap et compteurs de draw calls expérimentaux](https://github.com/MrMybal/CyInsights/releases/download/v0.2.2-alpha.12/CyInsights-v0.2.2-alpha.12-Quest-Vulkan-arm64.apk).
 2. Ouvrez **CyInsightOVR** depuis la bibliothèque du Quest / **Sources inconnues**.
    Son service GPU démarre depuis l’application, y compris après un redémarrage du casque.
 3. Configurez les métriques et **Display & HUD**. Les commandes du HUD Meta et les
    couches Vulkan externes nécessitent une autorisation développeur accordée une fois ;
-   le [paquet Quest complet](https://github.com/MrMybal/CyInsights/releases/download/v0.2.2-alpha.11/CyInsights-v0.2.2-alpha.11-Quest-arm64.zip)
+   le [paquet Quest complet](https://github.com/MrMybal/CyInsights/releases/download/v0.2.2-alpha.12/CyInsights-v0.2.2-alpha.12-Quest-arm64.zip)
    contient l’installateur optionnel et ses instructions.
 
 L’utilisation ordinaire des compteurs système ne nécessite ni Unreal ni un
@@ -146,7 +146,7 @@ explique l’autorisation, la réouverture de la cible et les limites du firmwar
 
 ### Plugin Unreal et SDK IA optionnels
 
-- [Sources du plugin Unreal](https://github.com/MrMybal/CyInsights/releases/download/v0.2.2-alpha.11/CyInsights-v0.2.2-alpha.11-Unreal-Plugins-Source.zip) :
+- [Sources du plugin Unreal](https://github.com/MrMybal/CyInsights/releases/download/v0.2.2-alpha.12/CyInsights-v0.2.2-alpha.12-Unreal-Plugins-Source.zip) :
   copiez `Plugins/CyInsights` dans le dossier `Plugins` de votre projet et compilez
   avec votre moteur licencié. Les sources ciblent **UE 4.27 et 5.0–5.8** ; consultez
   la [matrice de compatibilité](Docs/UnrealCompatibility.md) pour les validations
@@ -155,7 +155,7 @@ explique l’autorisation, la réouverture de la cible et les limites du firmwar
   Configurez **Project Settings > Plugins > CyInsights**.
 - **Assistant, CLI et MCP natifs** : CyMCPSDK 0.7.5 est compilé dans l’application. Ouvrez **AI Inspector > Assistant** pour les fournisseurs et modèles locaux ou **Connection** pour MCP externe. CyInsightsCli est fourni ; aucune installation Python. Les 39 opérations métier et neuf utilitaires de tâches et ressources partagent les droits natifs. Voir le [guide d’intégration native](Docs/AiIntegration.md).
 
-Utilisez la [release alpha versionnée](https://github.com/MrMybal/CyInsights/releases/tag/v0.2.2-alpha.11)
+Utilisez la [release alpha versionnée](https://github.com/MrMybal/CyInsights/releases/tag/v0.2.2-alpha.12)
 pour les téléchargements et empreintes. Les alphas figurent sur la
 [liste complète des releases](https://github.com/MrMybal/CyInsights/releases).
 

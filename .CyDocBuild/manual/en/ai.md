@@ -5,7 +5,7 @@ description: Local tools, external clients, permissions and compact evidence.
 section: Reference / Developer API
 order: 0
 parent: developer-api
-revision: 012921292eff
+revision: ae5e219505bd
 previous: developer-api
 next: api-session
 kind: guide
@@ -38,7 +38,7 @@ active in every profile. Native provider terminal/file permissions are separate.
 ## Local discovery {#local-discovery}
 
 When the bridge is enabled, `GET /.well-known/cymcp` on its HTTP listener
-publishes only `CyInsights`, MCP server version `0.7.5`, protocol `mcp`, path
+publishes only `CyInsights`, MCP server version `0.8.0`, protocol `mcp`, path
 `/mcp` and the active profile's `requiresToken`. The announcement is public even
 in Protected, without credentials, tool catalogue or trace data. It is not cached.
 Origin/Host checks and actual endpoint authentication still apply.
@@ -77,6 +77,30 @@ Protected, recording needs the separate capture permission. The assistant access
 the declared operations and recorded sources: it does not control every button,
 browse arbitrary files or automatically inspect all images and tile heatmaps.
 Missing channels remain unavailable. Inspect capabilities before drawing conclusions.
+
+Code Mode is enabled by default and lets the agent chain analysis APIs in the
+application and return selected evidence. The documentation index is also enabled
+by default; document bodies remain unloaded until requested. Explicit saved
+`codeMode:false` and `documentation.enabled:false` settings opt out. Builds with
+Code Mode disabled remain supported. It uses no external JavaScript process. Commands retain their
+permissions; cancellation never undoes completed actions or stops a recording.
+
+Compact clients can call `cy_tools_search` with `view:"categories"` to list
+categories and function counts, then search within `category:"timing"`. Load the
+required schema with `cy_tools_describe` and call names such as `timing.hotspots`
+or `app.get_state`. The direct CLI retains names such as `get_state`.
+
+Add `grep:{text:"Work",limit:10,context_lines:1}` to `cy_tools_call` for a native
+filtered result. Follow its retained resource URI and next cursor through
+`cy_resources_grep`, keeping the same filter. Reading the next page never reruns
+the command. When the documentation index is enabled, `view:"documentation"`
+lists the guide and manual. Only entries marked readable can be read with
+`cy_resources_read`; links alone do not download documents.
+
+Codex app-server and API providers receive dynamic tools. CLI providers that
+require native MCP use their own configuration and the generated bridge
+connection. Enter the adapter's `mcp_config_file` or `mcp_servers` in **Native
+MCP settings JSON**, or configure the external CLI directly, then reconnect.
 
 ## Review an investigation {#compact-workflow}
 Select a short suspicious interval before running an analysis tool. In **Method**, follow the proposed steps and check the resulting parameter form. Inspect a finding's frame range, units and source alongside [Frames](doc:frames) or [GPU evidence](doc:gpu-desktop). A probable cause remains a hypothesis.

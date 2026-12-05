@@ -7,6 +7,21 @@ reader's navigation or search.
 
 ## Application connection
 
+Code Mode and the metadata-only documentation index are enabled by default in
+0.2.2-alpha.12; document bytes remain lazy. Explicit false settings opt out.
+CyMCPSDK 0.8.0 compact clients start with cy_tools_search({view:"categories"}),
+then search a category and load only the needed schema. Gateway names use
+prefixes such as app.get_state, timing.hotspots and capture.capture_status.
+Direct CLI calls retain historical names. cy_tools_call accepts native
+grep:{text,ignore_case?,limit?,context_lines?}; page the retained resource with
+cy_resources_grep and identical options instead of executing the command again.
+Optional cy_tools_execute runs an async JavaScript body inside the application;
+chain await tools.call calls and return selected evidence. It never grants extra
+permissions. Discover optional documentation with view:"documentation". Readable
+resources include this guide, the full CyDoc data bundle and page manifest.
+Links alone are not fetched. Native CLI adapters require their supported MCP
+configuration; Codex app-server and API transports accept dynamic gateway tools.
+
 The desktop's AI Inspector > Connection enables a bridge for the current
 process/document. Free is the default profile: address-only loopback HTTP permits all exposed
 operations. Controlled profiles retain separate application/capture gates. Use the generated CyInsightsCli native stdio

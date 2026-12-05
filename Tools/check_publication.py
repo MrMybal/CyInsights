@@ -30,7 +30,14 @@ def content_issues(name, data):
     if Path(name).suffix.lower() == '.whl':
         return []
     issues = []
-    if SECRETS.search(data):
+    inspected=data
+    if name.split(' @ ',1)[0]=='ThirdParty/CyMCPSDK/tests/core_tests.cpp':
+        # Upstream redaction fixture concatenates a PEM header with a synthetic
+        # variable; it contains no key. Exempt only that exact expression, not
+        # this file or any actual key/token added beside it.
+        fixture=b'"-----BEGIN '+b'PRIVATE KEY-----\\n" + hidden + "\\n-----END PRIVATE KEY-----"'
+        inspected=inspected.replace(fixture,b'"synthetic PEM redaction fixture"')
+    if SECRETS.search(inspected):
         issues.append('possible secret: ' + name)
     if LOCAL_PATHS.search(data):
         issues.append('machine-specific path: ' + name)
