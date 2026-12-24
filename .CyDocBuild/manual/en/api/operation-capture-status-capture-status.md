@@ -9,7 +9,7 @@ next: operation-capture-stop-capture-stop
 order: 103
 kind: api
 symbol: capture_status
-revision: 108e36e44471
+revision: 2d9b8605223f
 ---
 
 Compact current receiver/packaging state and completed archive path.

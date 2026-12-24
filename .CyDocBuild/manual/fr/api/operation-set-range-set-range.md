@@ -9,7 +9,7 @@ next: operation-filter-function-filter-function
 order: 100
 kind: api
 symbol: set_range
-sourceRevision: 108e36e44471
+sourceRevision: 2d9b8605223f
 ---
 
 Sélectionner un intervalle partagé par les vues d’analyse natives et, si demandé, afficher Timing.

@@ -75,10 +75,13 @@ class NativeTrace {
     std::future<CsvResult> csv_task_;
     HANDLE process_ = nullptr;
     std::filesystem::path csv_;
+    std::atomic<uint64_t> export_bytes_{0};
     bool read_counters_ = false;
     bool paged_ = false;
     bool binary_source_ = false;
     double decode_seconds_ = 0,index_seconds_ = 0;
-    bool ImportTiming(const std::filesystem::path& file,std::string& error);
+    bool ImportTiming(const std::filesystem::path& file,std::string& error,bool generated=false);
+    // The paged index replaces the export that produced it, often several times larger.
+    void DiscardExport(const std::filesystem::path& file);
 };
 } // namespace cyinsights

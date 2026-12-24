@@ -9,7 +9,7 @@ next: operation-load-counters-load-counters
 order: 100
 kind: api
 symbol: list_counters
-revision: 108e36e44471
+revision: 2d9b8605223f
 ---
 
 Discover native counters, Meta metrics and frame statistics, types, units and availability reasons.

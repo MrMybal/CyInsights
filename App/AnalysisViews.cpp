@@ -181,6 +181,7 @@ void Application::PollTraceAnalysis() {
     if(distribution_task_.valid()&&distribution_task_.wait_for(std::chrono::seconds(0))==std::future_status::ready){
         try{auto result=distribution_task_.get();if(!distribution_pending_){distribution_=std::move(result);if(distribution_.selected_bin<0){distribution_summary_=distribution_;distribution_summary_key_=distribution_request_key_;}distribution_message_=distribution_.count?"Ready; all valid samples counted":"No valid samples; missing data is not measured zero";}}catch(const std::exception& e){distribution_message_=e.what();}}
     if(task_reader_.Poll(tasks_store_,tasks_message_)) {
+        tasks_store_=KeepCache(std::move(tasks_store_),capture_cache_);
         if(tasks_store_){tasks_candidates_=tasks_store_->count==0;tasks_thread_=-1;selected_task_.reset();task_links_.clear();if(!tasks_query_.valid())StartTasks();}
     }
     if(tasks_query_.valid()&&tasks_query_.wait_for(std::chrono::seconds(0))==std::future_status::ready){try{auto result=tasks_query_.get();if(!tasks_pending_)tasks_=std::move(result);}catch(const std::exception& e){tasks_message_=e.what();}}

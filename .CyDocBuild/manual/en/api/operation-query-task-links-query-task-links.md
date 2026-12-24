@@ -9,7 +9,7 @@ next: operation-load-activities-load-activities
 order: 102
 kind: api
 symbol: query_task_links
-revision: 108e36e44471
+revision: 2d9b8605223f
 ---
 
 Recorded native lifecycle phases and paged task dependencies. Native task ID is required; CPU scope candidates have no such identity.

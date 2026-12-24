@@ -21,6 +21,7 @@ void Application::StartActivities(){
 }
 void Application::ActivityTick(){
  if(activity_reader_.Poll(activity_store_,activity_message_)&&activity_store_){
+  activity_store_=KeepCache(std::move(activity_store_),capture_cache_);
   activity_result_={};activity_plot_points_.clear();activity_ready_.clear();activity_request_.clear();activity_details_ready_.clear();activity_details_observed_.clear();activity_pending_=false;activity_pinned_.assign(activity_store_->lanes.size(),0);++activity_revision_;
   for(size_t i=0;i<activity_pinned_.size();++i){auto& lane=activity_store_->lanes[i];activity_pinned_[i]=lane.kind!="memory"||lane.label=="Memory / total allocated max";}
   if(!activity_store_->lanes.empty()){activity_lane_=0;

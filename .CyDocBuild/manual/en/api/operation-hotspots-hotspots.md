@@ -9,7 +9,7 @@ next: operation-histogram-histogram
 order: 104
 kind: api
 symbol: hotspots
-revision: 108e36e44471
+revision: 2d9b8605223f
 ---
 
 Rank clipped inclusive/exclusive scope totals. Nested inclusive totals are not thread utilization.

@@ -9,7 +9,7 @@ next: operation-list-threads-list-threads
 order: 101
 kind: api
 symbol: filter_function
-sourceRevision: 108e36e44471
+sourceRevision: 2d9b8605223f
 ---
 
 Mettre en évidence toutes les occurrences d’un nom complet exact, même si leurs identités natives diffèrent. Une chaîne vide retire le filtre.

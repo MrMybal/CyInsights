@@ -9,7 +9,7 @@ next: operation-get-metadata-get-metadata
 order: 102
 kind: api
 symbol: get_capabilities
-revision: 108e36e44471
+revision: 2d9b8605223f
 ---
 
 Discover native provider loading state, operation permissions and explicit unsupported capabilities before analyzing.

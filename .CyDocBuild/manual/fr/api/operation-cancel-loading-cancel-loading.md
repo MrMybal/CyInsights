@@ -9,7 +9,7 @@ next: operation-get-analysis-guide-get-analysis-guide
 order: 105
 kind: api
 symbol: cancel_loading
-sourceRevision: 108e36e44471
+sourceRevision: 2d9b8605223f
 ---
 
 Annuler le chargement d’un fournisseur sans modifier la capture d’origine. Cette action n’arrête pas un enregistrement et n’annule pas les commandes d’interface ; suivre get_state.

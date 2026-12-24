@@ -9,7 +9,7 @@ next:
 order: 104
 kind: api
 symbol: capture_stop
-revision: 108e36e44471
+revision: 2d9b8605223f
 ---
 
 Stop only the recording owned by this application; packaging continues asynchronously.

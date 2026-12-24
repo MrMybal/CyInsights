@@ -60,6 +60,8 @@ NativeTrace::~NativeTrace() {
     if (process_) {
         if (WaitForSingleObject(process_, 0) == WAIT_TIMEOUT)
             TerminateProcess(process_, 0);
+        // Its files can only be removed once it has really ended.
+        WaitForSingleObject(process_, 5000);
         CloseHandle(process_);
     }
 }
@@ -70,10 +72,16 @@ void NativeTrace::Cancel() {
 uint64_t NativeTrace::ExportBytes() const {
     std::error_code ec;
     auto size=std::filesystem::file_size(csv_,ec);
-    return ec?0:size;
+    return ec?export_bytes_.load():size;
+}
+void NativeTrace::DiscardExport(const std::filesystem::path& file) {
+    std::error_code ec;
+    const auto size=std::filesystem::file_size(file,ec);
+    if(!ec)export_bytes_.store(size);
+    std::filesystem::remove(file,ec);
 }
 bool NativeTrace::Start(const std::filesystem::path &exe, const std::filesystem::path &trace,
-                        const std::filesystem::path &cache, std::string &error, bool paged) {
+                        const std::filesystem::path &cache, std::string &error, bool paged) try {
     if (Busy()) {
         error = "Native analysis is already running";
         return false;
@@ -86,6 +94,7 @@ bool NativeTrace::Start(const std::filesystem::path &exe, const std::filesystem:
     csv_ = cache / "timing.csv";
     binary_source_=false;
     decode_seconds_=index_seconds_=0;
+    export_bytes_.store(0);
     read_counters_ = true;
     counters = CounterModel{};
     library.reset();
@@ -95,7 +104,7 @@ bool NativeTrace::Start(const std::filesystem::path &exe, const std::filesystem:
             CsvResult result;const auto began=std::chrono::steady_clock::now();
             result.success=ExportLibraryTrace(trace,cache,result.library,result.counters,result.error,[this]{return progress_.cancel.load();});
             if(result.success){
-                if(paged_){result.store=PagedTimingStore::Build(csv_,cache/"timing.cyindex",progress_,result.error,true);result.success=bool(result.store);}
+                if(paged_){result.store=PagedTimingStore::Build(csv_,cache/"timing.cyindex",progress_,result.error,true);result.success=bool(result.store);if(result.success)DiscardExport(csv_);}
                 else result.success=ScanBinary(csv_,[&](TimingEvent&& e){result.events.push_back(std::move(e));},result.error,&progress_);
             }
             result.seconds=std::chrono::duration<double>(std::chrono::steady_clock::now()-began).count();return result;
@@ -113,7 +122,7 @@ bool NativeTrace::Start(const std::filesystem::path &exe, const std::filesystem:
             CsvResult result;const auto began=std::chrono::steady_clock::now();
             try {
                 cymeta::ExportStandalone(trace,csv_,[this]{return progress_.cancel.load();});
-                if(paged_){result.store=PagedTimingStore::Build(csv_,cache/"timing.cyindex",progress_,result.error,true);result.success=bool(result.store);}
+                if(paged_){result.store=PagedTimingStore::Build(csv_,cache/"timing.cyindex",progress_,result.error,true);result.success=bool(result.store);if(result.success)DiscardExport(csv_);}
                 else result.success=ScanBinary(csv_,[&](TimingEvent&& e){result.events.push_back(std::move(e));},result.error,&progress_);
             }catch(const std::exception& e){result.error=e.what();}
             result.seconds=std::chrono::duration<double>(std::chrono::steady_clock::now()-began).count();return result;
@@ -147,12 +156,16 @@ bool NativeTrace::Start(const std::filesystem::path &exe, const std::filesystem:
                   &process_, error);
     if(!launched)read_counters_=false;
     return launched;
+} catch(const std::exception& e) {
+    // Disk full, locked or denied cache: reported like any other analysis failure.
+    error="Cannot prepare the native analysis cache: "+std::string(e.what());
+    return false;
 }
 bool NativeTrace::ImportCsv(const std::filesystem::path &file, std::string &error) {
     if(Busy()){error="Native analysis is already running";return false;}
     binary_source_=false;return ImportTiming(file,error);
 }
-bool NativeTrace::ImportTiming(const std::filesystem::path &file, std::string &error) {
+bool NativeTrace::ImportTiming(const std::filesystem::path &file, std::string &error,bool generated) {
     if (Busy()) {
         error = "Native analysis is already running";
         return false;
@@ -161,12 +174,12 @@ bool NativeTrace::ImportTiming(const std::filesystem::path &file, std::string &e
         error_.clear();progress_.cancel.store(false);
         progress_.bytes.store(0);progress_.total.store(0);progress_.events.store(0);
         const bool read_counters=read_counters_;read_counters_=false;
-        csv_task_ = std::async(std::launch::async, [this,file,read_counters] {
+        csv_task_ = std::async(std::launch::async, [this,file,read_counters,generated] {
             CsvResult result;auto begin=std::chrono::steady_clock::now();
             if(paged_) {
                 result.store=PagedTimingStore::Build(file,file.parent_path()/"timing.cyindex",progress_,result.error,binary_source_);
                 result.success=result.store!=nullptr;
-
+                if(result.success&&generated)DiscardExport(file);
             }else if(binary_source_){result.success=ScanBinary(file,[&](TimingEvent&& e){result.events.push_back(std::move(e));},result.error,&progress_);
                 double last=0;for(const auto& e:result.events)last=std::max(last,e.open_ended?e.start:e.end);
                 for(auto& e:result.events)if(e.open_ended)e.end=last;
@@ -220,7 +233,7 @@ bool NativeTrace::Poll(std::string &message) {
         message=error_;
         return true;
     }
-    if (!ImportTiming(csv_, message))
+    if (!ImportTiming(csv_, message, true))
         return true;
     message = "Loading native timing in background...";
     return false;

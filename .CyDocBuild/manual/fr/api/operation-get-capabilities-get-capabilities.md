@@ -9,7 +9,7 @@ next: operation-get-metadata-get-metadata
 order: 102
 kind: api
 symbol: get_capabilities
-sourceRevision: 108e36e44471
+sourceRevision: 2d9b8605223f
 ---
 
 Consulter l’état des fournisseurs natifs, les permissions des opérations et les capacités explicitement indisponibles.

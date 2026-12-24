@@ -63,7 +63,9 @@ public:
     Rpc(SOCKET s, const std::atomic<bool>& cancel): socket_(s),cancel_(cancel) {}
     void Setup(const std::atomic<bool>& stop,std::function<void()> pulse){setup_stop_=&stop;pulse_=std::move(pulse);}
     void Recording(){setup_stop_=nullptr;pulse_={};}
-    cygi::Json Call(const char* command, const std::string& session={}, uint16_t port=0, double seconds=0,const CaptureOptions* options=nullptr,bool allow_refusal=false,unsigned timeout_ms=0) {
+    // Queues one request without waiting. A recording polls for the reply, so a
+    // stalled game never interrupts the reception of its trace.
+    void Begin(const char* command, const std::string& session={}, uint16_t port=0, double seconds=0,const CaptureOptions* options=nullptr) {
         cygi::Json request=cygi::Json::Object();request["version"]=1;request["command"]=command;
         if(!session.empty())request["session_id"]=session;
         if(port){request["receiver_port"]=int(port);request["seconds"]=seconds;}
@@ -72,33 +74,41 @@ public:
             for(const auto& entry:policy.Members())if((entry.first!="gpu_passes"||native_pass_option_)&&(entry.first!="quest_gpu_completion"||quest_completion_option_))compatible[entry.first]=entry.second;
             request["capture_options"]=compatible;
         }
-        std::string wire=request.Write(-1)+"\n";
-        const auto deadline=Clock::now()+std::chrono::milliseconds(timeout_ms?timeout_ms:std::string(command)=="hello"?15000:3000);
-        size_t sent=0;
-        while(sent<wire.size()) {
-            Check(deadline);if(!Ready(socket_,true,50))continue;
-            int n=send(socket_,wire.data()+sent,static_cast<int>(wire.size()-sent),0);
-            if(n==SOCKET_ERROR&&WSAGetLastError()==WSAEWOULDBLOCK)continue;
-            Require(n>0,"Capture control connection closed");sent+=n;
+        command_=command;output_+=request.Write(-1)+"\n";
+    }
+    // Never blocks: true once the reply to the queued request has arrived.
+    bool Poll(cygi::Json& reply,bool allow_refusal=false) {
+        while(!output_.empty()) {
+            int n=send(socket_,output_.data(),static_cast<int>(output_.size()),0);
+            if(n==SOCKET_ERROR&&WSAGetLastError()==WSAEWOULDBLOCK)return false;
+            Require(n>0,"Capture control connection closed");output_.erase(0,n);
         }
         for(;;) {
-            Check(deadline);
             auto end=input_.find('\n');
             if(end!=std::string::npos) {
-                cygi::Json reply;Require(cygi::Json::Parse(input_.substr(0,end),reply)&&reply.IsObject()&&reply["version"].AsNumber()==1,
+                reply=cygi::Json{};Require(cygi::Json::Parse(input_.substr(0,end),reply)&&reply.IsObject()&&reply["version"].AsNumber()==1,
                     "Invalid capture control response/version");input_.erase(0,end+1);
                 if(!allow_refusal)Require(reply["ok"].AsBool(),reply["error"].AsString().empty()?"Remote capture refused":reply["error"].AsString());
-                if(std::string(command)=="hello"){native_pass_option_=reply["capture_capabilities"]["native_gpu_passes"].AsBool();quest_completion_option_=reply["capture_capabilities"]["quest_gpu_completion"].AsBool();}
-                return reply;
+                if(command_=="hello"){native_pass_option_=reply["capture_capabilities"]["native_gpu_passes"].AsBool();quest_completion_option_=reply["capture_capabilities"]["quest_gpu_completion"].AsBool();}
+                return true;
             }
-            if(!Ready(socket_,false,50))continue;
             char bytes[4096];int n=recv(socket_,bytes,sizeof(bytes),0);
-            if(n==SOCKET_ERROR&&WSAGetLastError()==WSAEWOULDBLOCK)continue;
+            if(n==SOCKET_ERROR&&WSAGetLastError()==WSAEWOULDBLOCK)return false;
             Require(n>0,"Capture control connection closed");input_.append(bytes,n);
             Require(input_.size()<=65536,"Capture control response exceeds limit");
         }
     }
-    void Reset(SOCKET socket){socket_=socket;input_.clear();}
+    cygi::Json Call(const char* command, const std::string& session={}, uint16_t port=0, double seconds=0,const CaptureOptions* options=nullptr,bool allow_refusal=false,unsigned timeout_ms=0) {
+        Begin(command,session,port,seconds,options);
+        const auto deadline=Clock::now()+std::chrono::milliseconds(timeout_ms?timeout_ms:std::string(command)=="hello"?15000:3000);
+        cygi::Json reply;
+        for(;;) {
+            Check(deadline);
+            if(Poll(reply,allow_refusal))return reply;
+            Ready(socket_,!output_.empty(),50);
+        }
+    }
+    void Reset(SOCKET socket){socket_=socket;input_.clear();output_.clear();}
 private:
     void Check(Clock::time_point deadline) {
         Require(!cancel_.load(),"Capture cancelled; received partial trace retained");
@@ -106,7 +116,7 @@ private:
         if(pulse_)pulse_();
         Require(Clock::now()<deadline,"Capture control response timed out");
     }
-    SOCKET socket_; const std::atomic<bool>& cancel_;std::string input_;bool native_pass_option_=false,quest_completion_option_=false;
+    SOCKET socket_; const std::atomic<bool>& cancel_;std::string input_,output_,command_;bool native_pass_option_=false,quest_completion_option_=false;
     const std::atomic<bool>* setup_stop_=nullptr;std::function<void()> pulse_;
 };
 }
@@ -277,39 +287,58 @@ void RemoteCapture::Run(RemoteOptions options,bool probe) {
         if(meta_requested)meta.BindSession(state.session_id);
         state.phase="native_stream";state.manifest=reply["manifest"];state.gpu_message=reply["gpu_capture_message"].AsString();state.message="Waiting for device trace stream";publish();
         const auto started=Clock::now();auto next_status=started;
-        Clock::time_point drain_deadline{};bool eof=false,stopped=false,stop_sent=false,header=false;
+        // A loading or paused game answers nothing for a while, although its trace
+        // keeps arriving from another thread. Only a long complete silence ends the
+        // reception, because everything received so far would stay unpackaged.
+        enum class Request {none,status,stop,gpu};auto request=Request::none;
+        Clock::time_point asked=started,received=started,stop_wanted{},stopped_at{},eof_at{};
+        auto data_deadline=started+std::chrono::seconds(15);
+        bool eof=false,stopped=false,stop_sent=false,header=false,stalled=false;
+        std::string progress=state.message;
         Socket data;std::string prefix;
         std::array<char,65536> bytes{};
         while(!eof||!stopped) {
             Require(!cancel_.load(),"Capture cancelled; partial trace retained");
             auto now=Clock::now();state.elapsed=std::chrono::duration<double>(now-started).count();
-            std::optional<CaptureOptions> gpu;
-            {std::lock_guard<std::mutex> lock(mutex_);gpu=std::move(gpu_request_);gpu_request_.reset();}
-            if(gpu&&!stop_sent&&!stopped&&!stop_.load()){
-                const auto response=rpc.Call("gpu",state.session_id,0,0,&*gpu,true);
-                state.gpu_message=response["ok"].AsBool()?response["gpu_capture_message"].AsString():response["error"].AsString();
+            if(stop_.load()&&stop_wanted==Clock::time_point{}){stop_wanted=now;state.state=RemoteState::stopping;}
+            if(request==Request::none&&!stopped) {
+                std::optional<CaptureOptions> gpu;
+                {std::lock_guard<std::mutex> lock(mutex_);gpu=std::move(gpu_request_);gpu_request_.reset();}
+                if(stop_.load()&&!stop_sent){rpc.Begin("stop",state.session_id);stop_sent=true;request=Request::stop;}
+                else if(gpu&&!stop_sent){rpc.Begin("gpu",state.session_id,0,0,&*gpu);request=Request::gpu;}
+                else if(now>=next_status){rpc.Begin("status");request=Request::status;}
+                asked=now;
             }
-            if(stop_.load()&&!stop_sent) {
-                reply=rpc.Call("stop",state.session_id);stop_sent=true;state.state=RemoteState::stopping;
-                next_status=Clock::now();
-            }
-            if(now>=next_status) {
-                reply=rpc.Call("status");next_status=Clock::now()+std::chrono::seconds(1);
-                state.capture_capabilities=reply["capture_capabilities"];
-                Require(reply["session_id"].AsString()==state.session_id,"Remote session changed during capture");
-                Require(reply["capture_error"].AsString().empty(),reply["capture_error"].AsString());
-                const auto remote_state=reply["state"].AsString();
-                Require(remote_state=="starting"||remote_state=="recording"||remote_state=="idle","Unknown remote capture state");
-                if(remote_state=="idle") {
-                    state.manifest=reply["manifest"];
-                    if(!stopped){stopped=true;drain_deadline=Clock::now()+std::chrono::seconds(10);}
-                    state.state=RemoteState::stopping;
+            if(request!=Request::none&&rpc.Poll(reply,request==Request::gpu)) {
+                const auto answered=request;request=Request::none;now=Clock::now();
+                if(stalled){stalled=false;data_deadline=std::max(data_deadline,now+std::chrono::seconds(15));}
+                if(answered==Request::gpu)state.gpu_message=reply["ok"].AsBool()?reply["gpu_capture_message"].AsString():reply["error"].AsString();
+                else if(answered==Request::stop)next_status=now;
+                else {
+                    next_status=now+std::chrono::seconds(1);
+                    state.capture_capabilities=reply["capture_capabilities"];
+                    Require(reply["session_id"].AsString()==state.session_id,"Remote session changed during capture");
+                    Require(reply["capture_error"].AsString().empty(),reply["capture_error"].AsString());
+                    const auto remote_state=reply["state"].AsString();
+                    Require(remote_state=="starting"||remote_state=="recording"||remote_state=="idle","Unknown remote capture state");
+                    if(remote_state=="idle") {
+                        // The plugin reports idle once its trace is closed, with the final manifest.
+                        state.manifest=reply["manifest"];stopped=true;stopped_at=now;state.state=RemoteState::stopping;
+                    }
+                    // Judged on a reply only: a stalled game has not tried to connect yet.
+                    Require(stopped||data.value!=INVALID_SOCKET||now<data_deadline,"Device could not send trace data to the PC; check the PC firewall/route");
+                    Require(stopped||!eof||asked-eof_at<std::chrono::seconds(3),"Trace ended without a confirmed capture stop");
                 }
             }
-            now=Clock::now();
-            Require(!stopped||now<drain_deadline,"Trace writer did not close after stop; partial trace retained");
+            if(request!=Request::none&&now-asked>std::chrono::seconds(3)) {
+                stalled=true;
+                const bool stopping=stop_wanted!=Clock::time_point{};
+                const std::chrono::duration<double> silence=now-std::max({asked,received,stop_wanted}),unanswered=now-std::max(asked,stop_wanted);
+                Require(silence.count()<options.unresponsive_limit*(eof||stopping?.5:1.)&&(!stopping||unanswered.count()<options.unresponsive_limit*1.5),
+                    "The game stopped responding; partial trace retained");
+            }
+            Require(!stopped||eof||now-std::max(stopped_at,received)<std::chrono::seconds(10),"Trace writer did not close after stop; partial trace retained");
             if(data.value==INVALID_SOCKET) {
-                Require(now-started<std::chrono::seconds(15),"Device could not send trace data to the PC; check the PC firewall/route");
                 if(Ready(listener.value,false,20)) {
                     sockaddr_in peer{};int n=sizeof(peer);SOCKET candidate=accept(listener.value,reinterpret_cast<sockaddr*>(&peer),&n);
                     if(candidate!=INVALID_SOCKET) {
@@ -322,28 +351,33 @@ void RemoteCapture::Run(RemoteOptions options,bool probe) {
                 if(n==SOCKET_ERROR&&WSAGetLastError()==WSAEWOULDBLOCK)continue;
                 Require(n!=SOCKET_ERROR,"Trace stream interrupted; partial trace retained");
                 if(n==0) {
-                    eof=true;std::string error;Require(header||NativeTraceHeader(prefix,true,error),error);
-                    if(!stopped){next_status=Clock::now();drain_deadline=now+std::chrono::seconds(3);}
+                    eof=true;eof_at=Clock::now();std::string error;Require(header||NativeTraceHeader(prefix,true,error),error);
+                    if(!stopped)next_status=eof_at;
                 } else {
+                    received=Clock::now();
                     Require(state.bytes+uint64_t(n)<=MaxBytes,"Trace exceeds capture size limit");
                     out.write(bytes.data(),n);Require(bool(out),"Cannot save trace bytes; partial trace retained");state.bytes+=n;
                     if(!header) {
                         prefix.append(bytes.data(),std::min<size_t>(size_t(n),4104-prefix.size()));
                         std::string error;header=NativeTraceHeader(prefix,false,error);Require(error.empty(),error);
                     }
-                    if(header&&!stopped&&!stop_sent){state.state=RemoteState::recording;state.message="Native trace streaming from device";}
+                    if(header&&!stopped&&stop_wanted==Clock::time_point{}){state.state=RemoteState::recording;progress="Native trace streaming from device";}
                 }
-            } else if(eof) {
-                Require(stopped||now<drain_deadline,"Trace ended without a confirmed capture stop");
-                std::this_thread::sleep_for(std::chrono::milliseconds(20));
-            }
+            } else if(eof)std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            state.message=stalled?"The game is not responding ("+std::to_string(std::chrono::duration_cast<std::chrono::seconds>(now-asked).count())+
+                " s); "+(stop_wanted==Clock::time_point{}?"the capture continues":"waiting for it to finish the capture"):progress;
             publish();
         }
+        state.message=progress;
         out.close();Require(bool(out),"Cannot finalize received trace");
-        cygi::Json tile_finished;
-        if(!tile_recording.empty()){
+        const auto stop_tiles=[&]{
             auto request=cygi::Json::Object();request["operation"]="tiles_record_stop";request["recording_id"]=tile_recording;
-            tile_finished=tile_bridge.Companion(request,true);
+            return tile_bridge.Companion(request,true);
+        };
+        cygi::Json tile_finished;bool tiles_stopped=false;
+        if(!tile_recording.empty()){
+            try{tile_finished=stop_tiles();tiles_stopped=true;}
+            catch(const std::exception&){if(cancel_.load())throw;} // Tried again before the transfer.
         }
 
         std::string error;Require(ValidateManifest(state.manifest,error),error);
@@ -353,9 +387,23 @@ void RemoteCapture::Run(RemoteOptions options,bool probe) {
             if(source.Has("path"))Require(source["path"].AsString()=="unreal.utrace","Remote manifest references an untransferred payload");
         if(meta_requested){state.phase="meta_receive";state.state=RemoteState::packaging;state.meta_message="Receiving Meta hardware GPU trace";publish();meta.End();state.meta_message=meta.Message();auto sources=state.manifest["sources"];sources.Push(meta.Source());state.manifest["sources"]=sources;}
         if(!tile_recording.empty()){
-            const auto& finished=tile_finished;tile_bridge.PullTiles(tile_recording,tile_directory);tile_recording.clear();
-            auto infoPath=tile_directory/"info.json";std::ifstream input(infoPath);std::string text((std::istreambuf_iterator<char>(input)),{}),error;cygi::Json info;Require(cygi::Json::Parse(text,info,&error),"Companion tile metadata is invalid");info["unreal_session_id"]=state.session_id;for(const auto& clock:state.manifest["clocks"].Items())if(clock["id"].AsString()=="unreal.cpu")info["unreal_cpu_frequency_hz"]=clock["frequency_hz"];std::ofstream(infoPath,std::ios::binary)<<info.Write(2);
-            auto source=cygi::Json::Object();source["id"]="quest.ovr.tiles";source["path"]="quest-tiles/info.json";source["status"]=finished["samples"].AsNumber()>0?"measured":"unavailable";source["reason"]=finished["error"].AsString();if(finished["samples"].AsNumber()==0&&source["reason"].AsString().empty())source["reason"]="No complete measured tile section was received for the selected target";source["samples"]=finished["samples"];source["images"]=finished["images"];state.manifest["sources"].Push(source);state.tile_message="Received "+std::to_string(finished["samples"].AsUInt())+" tile snapshots and "+std::to_string(finished["images"].AsUInt())+" images";
+            auto source=cygi::Json::Object();source["id"]="quest.ovr.tiles";
+            // Tiles complete the native trace. Losing them never discards it.
+            try{
+                if(!tiles_stopped)tile_finished=stop_tiles();
+                const auto& finished=tile_finished;tile_bridge.PullTiles(tile_recording,tile_directory);
+                auto infoPath=tile_directory/"info.json";std::ifstream input(infoPath);std::string text((std::istreambuf_iterator<char>(input)),{});cygi::Json info;Require(cygi::Json::Parse(text,info),"Companion tile metadata is invalid");input.close();
+                info["unreal_session_id"]=state.session_id;for(const auto& clock:state.manifest["clocks"].Items())if(clock["id"].AsString()=="unreal.cpu")info["unreal_cpu_frequency_hz"]=clock["frequency_hz"];
+                std::ofstream rewritten(infoPath,std::ios::binary);rewritten<<info.Write(2);rewritten.close();Require(bool(rewritten),"Cannot save companion tile metadata");
+                source["path"]="quest-tiles/info.json";source["status"]=finished["samples"].AsNumber()>0?"measured":"unavailable";source["reason"]=finished["error"].AsString();if(finished["samples"].AsNumber()==0&&source["reason"].AsString().empty())source["reason"]="No complete measured tile section was received for the selected target";source["samples"]=finished["samples"];source["images"]=finished["images"];
+                state.tile_message="Received "+std::to_string(finished["samples"].AsUInt())+" tile snapshots and "+std::to_string(finished["images"].AsUInt())+" images";
+            }catch(const std::exception& e){
+                if(cancel_.load())throw;
+                std::error_code ignored;fs::remove_all(tile_directory,ignored);Require(!fs::exists(tile_directory),"Cannot discard the incomplete Quest tiles");
+                source=cygi::Json::Object();source["id"]="quest.ovr.tiles";source["status"]="unavailable";source["reason"]=std::string("Quest tile transfer failed: ")+e.what();
+                state.tile_message=source["reason"].AsString()+". The native capture is kept.";
+            }
+            tile_recording.clear();state.manifest["sources"].Push(source);
         }
         auto transport=state.manifest["network"];
         transport["received_bytes"]=std::to_string(state.bytes);transport["completion"]="native EOF and remote stop acknowledged";

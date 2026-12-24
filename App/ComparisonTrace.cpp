@@ -17,13 +17,14 @@ fs::path MatchingAnalyzer(const fs::path& selected,const cygi::Json& metadata) {
 }
 }
 ComparisonTrace::~ComparisonTrace(){Cancel();if(task_.valid())task_.wait();}
-bool ComparisonTrace::Start(const fs::path& file,const fs::path& analyzer,const fs::path& cache,std::string& error) {
+bool ComparisonTrace::Start(const fs::path& file,const fs::path& analyzer,std::shared_ptr<CaptureCache> owner,std::string& error) {
     if(Busy()){error="Comparison analysis already running";return false;}
     cancel_.store(false);
     try {
-        task_=std::async(std::launch::async,[this,file,analyzer,cache] {
+        task_=std::async(std::launch::async,[this,file,analyzer,owner=std::move(owner)] {
             Result result;
             try {
+                const auto& cache=owner->Path();
                 auto data=std::make_shared<ComparisonDataset>();data->file=file;
                 fs::path trace=file;
                 if(file.extension()==L".cycapture") {
@@ -46,7 +47,7 @@ bool ComparisonTrace::Start(const fs::path& file,const fs::path& analyzer,const 
                     if(native.Busy())std::this_thread::sleep_for(std::chrono::milliseconds(25));
                 }
                 if(!native.store||!native.store->count)throw std::runtime_error("Capture B has no usable native timing: "+message);
-                data->store=native.store;
+                data->store=KeepCache(native.store,owner);
                 auto window=data->store->Window(data->store->start,data->store->end,data->store->start,data->store->end,2000,&cancel_);
                 data->events=std::move(window.events);data->timing.Build(data->events,false,&cancel_);
                 data->timing.Aggregate(data->events,data->store->start,data->store->end);data->store->ApplyTotals(window,data->timing);

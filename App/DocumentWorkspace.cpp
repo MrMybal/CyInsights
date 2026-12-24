@@ -60,7 +60,11 @@ void Application::DrawInactive(){
         if(floating&&!session_view_)DrawPanels();
     }
 }
-DocumentWorkspace::DocumentWorkspace(ImTextureID logo):logo_(logo){Create();}
+DocumentWorkspace::DocumentWorkspace(ImTextureID logo):logo_(logo){
+    Create();
+    try{sweep_=std::async(std::launch::async,[this]{CaptureCache::RemoveAbandoned(CaptureCache::Root(),&sweep_cancel_);});}
+    catch(const std::exception&){} // Best effort: the next start tries again.
+}
 DocumentWorkspace::Document& DocumentWorkspace::Create(){
     Document doc;doc.id=next_id_++;doc.app=std::make_unique<Application>();doc.app->SetBrandLogo(logo_);
     doc.app->ConfigureDocument(doc.id,[this](const fs::path& file){pending_open_.push_back(file);});doc.app->FocusSession();

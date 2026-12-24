@@ -9,7 +9,7 @@ next: operation-query-vulkan-passes-query-vulkan-passes
 order: 100
 kind: api
 symbol: query_gpu
-revision: 108e36e44471
+revision: 2d9b8605223f
 ---
 
 Inspect the currently loaded optional Windows collector frame: commands, pipelines, shaders, resources. No texture/buffer bytes are returned; no fabricated Unreal identity or GPU duration. Quest uses native scopes and query_vulkan_passes.

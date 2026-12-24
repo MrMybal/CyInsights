@@ -9,7 +9,7 @@ next: operation-query-tasks-query-tasks
 order: 100
 kind: api
 symbol: load_tasks
-revision: 108e36e44471
+revision: 2d9b8605223f
 ---
 
 Start the installed UE 5.5-5.8 native TaskTrace reader; poll get_state.

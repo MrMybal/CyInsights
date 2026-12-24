@@ -9,7 +9,7 @@ next: operation-capture-start-capture-start
 order: 100
 kind: api
 symbol: capture_probe
-sourceRevision: 108e36e44471
+sourceRevision: 2d9b8605223f
 ---
 
 Interroger par IPv4 le plugin d’un jeu de développement ou d’un Quest, sans démarrer de capture.

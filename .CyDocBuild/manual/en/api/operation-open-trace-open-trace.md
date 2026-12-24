@@ -9,7 +9,7 @@ next: operation-get-capabilities-get-capabilities
 order: 101
 kind: api
 symbol: open_trace
-revision: 108e36e44471
+revision: 2d9b8605223f
 ---
 
 Open an existing application document by absolute path, read-only. Returns accepted, not analysis completion; poll get_state. No large trace duplication.

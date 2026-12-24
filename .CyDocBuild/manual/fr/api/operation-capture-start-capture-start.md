@@ -9,7 +9,7 @@ next: operation-capture-gpu-capture-gpu
 order: 101
 kind: api
 symbol: capture_start
-sourceRevision: 108e36e44471
+sourceRevision: 2d9b8605223f
 ---
 
 Démarrer une capture de développement distante et la transmettre au PC. Cette action persiste dans l’application ; annuler la tâche SDK n’arrête pas l’enregistrement.
@@ -195,7 +195,8 @@ Permissions : `remoteCapture`
         "adb_path": {
           "type": "string",
           "default": "",
-          "maxLength": 4096
+          "maxLength": 4096,
+          "description": "Conservé pour compatibilité et doit rester vide : une opération ne peut pas choisir le programme à exécuter. CyInsights utilise l’ADB sélectionné dans ses options de capture, ou le détecte."
         },
         "device": {
           "type": "string",

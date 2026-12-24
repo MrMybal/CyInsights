@@ -15,6 +15,8 @@ class QuestTileReplay {
     void Open(const std::filesystem::path &directory);
     void Clear();
     void Clock(const std::filesystem::path &cache);
+    // Drops the image of a lost graphics device and decodes it again for the next one.
+    void DeviceLost();
     bool Empty() const { return !recording_ || recording_->samples.empty(); }
     bool Present() const { return recording_ || !error_.empty(); }
     bool Track(float width, double start, double end);

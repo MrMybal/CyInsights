@@ -9,7 +9,7 @@ next: operation-focus-view-focus-view
 order: 103
 kind: api
 symbol: get_metadata
-sourceRevision: 108e36e44471
+sourceRevision: 2d9b8605223f
 ---
 
 Lire les métadonnées, les sources et les déclarations d’horloges enregistrées. Les métadonnées absentes ne sont pas déduites.

@@ -9,7 +9,7 @@ next: operation-detect-issues-detect-issues
 order: 105
 kind: api
 symbol: histogram
-sourceRevision: 108e36e44471
+sourceRevision: 2d9b8605223f
 ---
 
 Étudier les scopes portant un nom exact ou les coûts des threads par frame. Renvoyer les quantiles et les échantillons les plus lents ; les classes de l’histogramme sont optionnelles. Les durées absentes ou inachevées restent indisponibles.

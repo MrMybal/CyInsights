@@ -9,7 +9,7 @@ next: operation-capture-stop-capture-stop
 order: 103
 kind: api
 symbol: capture_status
-sourceRevision: 108e36e44471
+sourceRevision: 2d9b8605223f
 ---
 
 Lire l’état synthétique de réception et de finalisation, ainsi que le chemin de l’archive terminée.

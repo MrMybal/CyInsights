@@ -2,6 +2,7 @@
 #pragma once
 #include "Analysis/FrameTimeline.hpp"
 #include "Capture.hpp"
+#include "CaptureCache.hpp"
 #include "RemoteCapture.hpp"
 #include "NativeTrace.hpp"
 #include "NativeSetup.hpp"
@@ -57,6 +58,7 @@ class Application {
     Application();
     ~Application();
     void SetBrandLogo(ImTextureID texture){brand_logo_=texture;}
+    void DeviceLost(){brand_logo_=0;quest_tiles_.DeviceLost();}
     void FocusSession(){session_view_=true;}
     bool FocusVulkanPassContents();
     void FocusCaptureOptions(){session_view_=true;focus_capture_options_=true;}
@@ -101,6 +103,8 @@ class Application {
     }
 
   private:
+    // Declared first so every reader below is destroyed before its files.
+    std::shared_ptr<CaptureCache> capture_cache_;
     void LibraryJournal();
     bool show_library_journal_=false;
     int library_journal_selected_=-1;

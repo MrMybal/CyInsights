@@ -9,7 +9,7 @@ next: operation-query-frame-stats-query-frame-stats
 order: 102
 kind: api
 symbol: query_counters
-revision: 108e36e44471
+revision: 2d9b8605223f
 ---
 
 Summaries over every observation in range, optional bounded time bins and sample pages. Integers remain exact strings; means are doubles. No carry-forward for missing samples.

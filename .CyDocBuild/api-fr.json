@@ -41,6 +41,7 @@
     "cancel_loading": "Annuler le chargement d’un fournisseur sans modifier la capture d’origine. Cette action n’arrête pas un enregistrement et n’annule pas les commandes d’interface ; suivre get_state."
   },
   "descriptions": {
+    "Kept for compatibility and must stay empty: an operation cannot choose the program to run. CyInsights uses the ADB selected in its capture options, or detects it.": "Conservé pour compatibilité et doit rester vide : une opération ne peut pas choisir le programme à exécuter. CyInsights utilise l’ADB sélectionné dans ses options de capture, ou le détecte.",
     "0 observes Meta values every game frame; positive rates throttle. Native GPU scopes are independently recorded per render frame.": "0 observe les valeurs Meta à chaque frame de jeu ; une valeur positive limite la cadence. Les scopes GPU natifs sont enregistrés séparément à chaque frame de rendu.",
     "A/B costs use seconds, seconds per interval second, or seconds per occurrence according to mode. delta=B-A, deltaPercent is a percentage or null for missing/zero baseline. Correspondence is by name and domain.": "Selon mode, les coûts A/B sont en secondes, en secondes par seconde d’intervalle ou par occurrence. delta=B-A ; deltaPercent est un pourcentage, ou null si la référence manque ou vaut zéro. La correspondance utilise nom et domaine.",
     "Action accepted, not completion.": "Action acceptée ; cela ne signifie pas qu’elle est terminée.",

@@ -9,7 +9,7 @@ next: operation-detect-issues-detect-issues
 order: 105
 kind: api
 symbol: histogram
-revision: 108e36e44471
+revision: 2d9b8605223f
 ---
 
 All native scopes matching exact name, or frame thread costs. Compact quantiles and slowest samples; bins opt-in. Unfinished/absent values remain unavailable.

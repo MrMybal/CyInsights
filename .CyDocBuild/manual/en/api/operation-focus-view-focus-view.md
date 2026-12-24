@@ -9,7 +9,7 @@ next: operation-cancel-loading-cancel-loading
 order: 104
 kind: api
 symbol: focus_view
-revision: 108e36e44471
+revision: 2d9b8605223f
 ---
 
 Show an existing native analysis panel without starting a capture.

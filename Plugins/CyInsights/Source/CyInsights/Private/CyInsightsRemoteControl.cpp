@@ -79,14 +79,15 @@ void FCyInsightsRemoteControl::Tick()
         }
     }
     if (!Client) return;
-    if (Now - LastActivity > 30) { CloseClient(); return; }
+    // Commands wait here while a frame blocks the game. Read them before judging
+    // idleness, or a long load would close a live connection and its capture.
     // One response at a time. Partial writes persist into subsequent ticks.
     if (OutputOffset < Output.Num()) {
         int32 Sent = 0;
         if (Client->Send(Output.GetData() + OutputOffset, Output.Num() - OutputOffset, Sent) && Sent > 0) {
             OutputOffset += Sent; LastActivity = Now;
         } else if (Sockets->GetLastErrorCode() != SE_EWOULDBLOCK) { CloseClient(); return; }
-        if (OutputOffset < Output.Num()) return;
+        if (OutputOffset < Output.Num()) { if (Now - LastActivity > 30) CloseClient(); return; }
         Output.Reset(); OutputOffset = 0;
     }
     uint8 Bytes[1024]; int32 Read = 0;

@@ -9,7 +9,7 @@ next: operation-query-activities-query-activities
 order: 104
 kind: api
 symbol: list_activity_lanes
-revision: 108e36e44471
+revision: 2d9b8605223f
 ---
 
 Discover recorded provider lanes, units and event counts.

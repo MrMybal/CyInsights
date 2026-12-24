@@ -9,7 +9,7 @@ next: operation-show-histogram-show-histogram
 order: 106
 kind: api
 symbol: detect_issues
-sourceRevision: 108e36e44471
+sourceRevision: 2d9b8605223f
 ---
 
 Repérer les dépassements de budget avec et sans les attentes reconnues, leurs causes probables et les données GPU absentes. Ces heuristiques ne prouvent pas une causalité.

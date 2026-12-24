@@ -1458,7 +1458,8 @@
               "adb_path": {
                 "type": "string",
                 "default": "",
-                "maxLength": 4096
+                "maxLength": 4096,
+                "description": "Kept for compatibility and must stay empty: an operation cannot choose the program to run. CyInsights uses the ADB selected in its capture options, or detects it."
               },
               "device": {
                 "type": "string",

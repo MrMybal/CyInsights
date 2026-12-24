@@ -141,6 +141,10 @@ def main():
                     assert run('invoke','get_state','--url',url)['pid']==str(process.pid)
                     run('invoke','filter_function','--url',url,'--json','{"function":"AddressOnlyCli"}',code=0 if allowed else 4)
                 run('invoke','filter_function','--pid',process.pid,'--json','{"function":"CliProfileTest"}',code=0 if allowed else 4)
+                if state['permissions']['remoteCapture']:
+                    # An operation must never choose the executable that CyInsights launches.
+                    run('invoke','capture_start','--pid',process.pid,'--json','{"ipv4":"127.0.0.1","port":9,"meta_gpu":{"adb_path":"C:/other/adb.exe"}}',code=2)
+                    assert run('invoke','capture_status','--pid',process.pid)['state']=='Idle'
                 check=subprocess.run([str(a.tests.resolve()),'--http-instance',str(process.pid),str(connection)],capture_output=True,text=True,timeout=30,cwd=a.output)
                 assert check.returncode==0,check.stdout+check.stderr
                 (a.output/f'http-{label}.txt').write_text(check.stdout,encoding='utf-8')

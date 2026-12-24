@@ -30,6 +30,8 @@ IDXGISwapChain *swap = nullptr;
 ID3D11RenderTargetView *target = nullptr;
 ID3D11ShaderResourceView *brand_logo = nullptr;
 UINT width = 0, height = 0;
+bool software_renderer = false;
+bool interactive = true; // False for scripted runs, which must never wait on a dialog.
 bool close_requested=false;
 std::filesystem::path diagnostic;
 void Log(const std::string &line) {
@@ -48,12 +50,22 @@ LONG WINAPI Fault(EXCEPTION_POINTERS *exception) {
         std::to_string(reinterpret_cast<uintptr_t>(address) - reinterpret_cast<uintptr_t>(module)));
     return EXCEPTION_EXECUTE_HANDLER;
 }
-void Target() {
+void ReportFatal(const std::string& reason) {
+    Log("Closing: " + reason);
+    if (!interactive)
+        return;
+    auto text = "CyInsights must close.\n\n" + reason;
+    if (!diagnostic.empty())
+        text += "\n\nDetails: " + diagnostic.u8string();
+    MessageBoxW(nullptr, std::filesystem::u8path(text).wstring().c_str(), L"CyInsights", MB_OK | MB_ICONERROR);
+}
+bool Target() {
     ID3D11Texture2D *t = nullptr;
     if (SUCCEEDED(swap->GetBuffer(0, IID_PPV_ARGS(&t)))) {
         device->CreateRenderTargetView(t, nullptr, &target);
         t->Release();
     }
+    return target != nullptr;
 }
 void Clean() {
     if(brand_logo){brand_logo->Release();brand_logo=nullptr;}
@@ -61,12 +73,111 @@ void Clean() {
         target->Release();
         target = nullptr;
     }
-    if (swap)
-        swap->Release();
     if (context)
+        context->ClearState();
+    if (swap) {
+        swap->Release();
+        swap = nullptr;
+    }
+    if (context) {
+        context->Flush();
         context->Release();
-    if (device)
+        context = nullptr;
+    }
+    if (device) {
         device->Release();
+        device = nullptr;
+    }
+}
+bool CreateRenderer(HWND window, bool software) {
+    DXGI_SWAP_CHAIN_DESC desc{};
+    desc.BufferCount = 2;
+    desc.BufferDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+    desc.OutputWindow = window;
+    desc.SampleDesc.Count = 1;
+    desc.Windowed = TRUE;
+    desc.SwapEffect = DXGI_SWAP_EFFECT_DISCARD;
+    const D3D_FEATURE_LEVEL levels[] = {D3D_FEATURE_LEVEL_11_0};
+    D3D_FEATURE_LEVEL level;
+    const auto result = D3D11CreateDeviceAndSwapChain(nullptr, software ? D3D_DRIVER_TYPE_WARP : D3D_DRIVER_TYPE_HARDWARE,
+                                                      nullptr, 0, levels, 1, D3D11_SDK_VERSION, &desc, &swap, &device,
+                                                      &level, &context);
+    if (SUCCEEDED(result) && Target()) {
+        software_renderer = software;
+        return true;
+    }
+    Log(std::string(software ? "Software" : "Hardware") + " device failed: " + std::to_string(static_cast<unsigned>(result)));
+    Clean();
+    return false;
+}
+bool DeviceLost(HRESULT result) {
+    return result == DXGI_ERROR_DEVICE_REMOVED || result == DXGI_ERROR_DEVICE_RESET ||
+           result == DXGI_ERROR_DEVICE_HUNG || result == DXGI_ERROR_DRIVER_INTERNAL_ERROR;
+}
+ImTextureID LogoTexture() { return static_cast<ImTextureID>(reinterpret_cast<uintptr_t>(brand_logo)); }
+// A driver update, a GPU reset or a remote session replaces the graphics device.
+// Documents and analyses live in system memory: only the textures are rebuilt.
+bool RecoverRenderer(HINSTANCE instance, HWND window, cyinsights::DocumentWorkspace& workspace, bool software) {
+    Log("Graphics device lost: " + std::to_string(static_cast<unsigned>(device->GetDeviceRemovedReason())));
+    workspace.DeviceLost();
+    cyinsights::SetQuestImageDevice(nullptr);
+    ImGui_ImplDX11_Shutdown();
+    ImGui_ImplWin32_Shutdown();
+    Clean();
+    // The driver needs a moment to come back; keep the window responsive meanwhile.
+    bool ready = false;
+    for (int attempt = 0; !ready && !software && attempt < 20 && !close_requested; ++attempt) {
+        ready = CreateRenderer(window, false);
+        const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(500);
+        while (!ready && !close_requested && std::chrono::steady_clock::now() < until) {
+            MSG msg;
+            while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+            MsgWaitForMultipleObjects(0, nullptr, FALSE, 50, QS_ALLINPUT);
+        }
+    }
+    if (!ready && !CreateRenderer(window, true))
+        return false;
+    std::string error;
+    brand_logo = cyinsights::LoadBrandLogo(instance, device, error);
+    ImGui_ImplWin32_Init(window);
+    ImGui_ImplDX11_Init(device, context);
+    cyinsights::SetQuestImageDevice(device);
+    workspace.SetBrandLogo(LogoTexture());
+    Log(software_renderer ? "Renderer restored without hardware acceleration" : "Renderer restored");
+    return true;
+}
+// One failing view must not close every open capture. Widgets it left open are
+// closed, the error is shown, and the next frame draws normally.
+template <class Draw> void GuardFrame(bool rethrow, const Draw& draw) {
+    ImGuiErrorRecoveryState state;
+    ImGui::ErrorRecoveryStoreState(&state);
+    std::string error;
+    try {
+        draw();
+        return;
+    } catch (const std::exception& e) {
+        if (rethrow)
+            throw;
+        error = e.what();
+    }
+    auto& io = ImGui::GetIO();
+    const bool asserts = io.ConfigErrorRecoveryEnableAssert, tooltip = io.ConfigErrorRecoveryEnableTooltip;
+    io.ConfigErrorRecoveryEnableAssert = io.ConfigErrorRecoveryEnableTooltip = false;
+    ImGui::ErrorRecoveryTryToRecoverState(&state);
+    io.ConfigErrorRecoveryEnableAssert = asserts;
+    io.ConfigErrorRecoveryEnableTooltip = tooltip;
+    static std::string reported;
+    static double reported_at = -1000;
+    if (error != reported || ImGui::GetTime() - reported_at > 10) {
+        reported = error;
+        reported_at = ImGui::GetTime();
+        Log("Frame error: " + error);
+        cyui::notify(("Display error: " + error).c_str(), cyui::Tone::error, 8);
+    }
 }
 bool SaveSnapshot(const std::filesystem::path &path) {
     ID3D11Texture2D *back = nullptr;
@@ -145,7 +256,7 @@ LRESULT WINAPI WindowProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
     }
     return DefWindowProcW(h, msg, w, l);
 }
-int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
+int Run(HINSTANCE instance) {
     cyinsights::AiInsightSession insight_session;
     CYMCP_INSIGHT_THREAD_NAME("CyInsights/Main");
     CYMCP_INSIGHT_SCOPE("CyInsights/Run");
@@ -153,7 +264,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
     GetModuleFileNameW(nullptr,executable,32768);
     std::filesystem::path update_session;
     {int count=0;auto args=CommandLineToArgvW(GetCommandLineW(),&count);
-     for(int i=1;i<count;++i)if(std::wstring(args[i])==L"--cy-session"&&i+1<count)update_session=args[++i];
+     for(int i=1;i<count;++i){
+         const std::wstring argument=args[i];
+         if(argument==L"--snapshot"||argument==L"--test-exit-file")interactive=false;
+         if(argument==L"--cy-session"&&i+1<count)update_session=args[++i];
+     }
      LocalFree(args);}
     cyinsights::BeginUpdateStartup(update_session);
     try {
@@ -164,14 +279,15 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
     Log("Starting");
     SetUnhandledExceptionFilter(Fault);
     std::set_terminate([] {
+        std::string reason = "Unknown internal error";
         try {
             if (auto exception = std::current_exception())
                 std::rethrow_exception(exception);
         } catch (const std::exception &e) {
-            Log(std::string("Terminated: ") + e.what());
+            reason = e.what();
         } catch (...) {
-            Log("Terminated: unknown exception");
         }
+        ReportFatal(reason);
         ExitProcess(3);
     });
     ImGui_ImplWin32_EnableDpiAwareness();
@@ -190,29 +306,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
         MsgWaitForMultipleObjects(0,nullptr,FALSE,16,QS_ALLINPUT);
     }
     if(close_requested||cyinsights::UpdateExitRequested()){DestroyWindow(window);UnregisterClassW(wc.lpszClassName,instance);return 0;}
-    DXGI_SWAP_CHAIN_DESC desc{};
-    desc.BufferCount = 2;
-    desc.BufferDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-    desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
-    desc.OutputWindow = window;
-    desc.SampleDesc.Count = 1;
-    desc.Windowed = TRUE;
-    desc.SwapEffect = DXGI_SWAP_EFFECT_DISCARD;
-    const D3D_FEATURE_LEVEL levels[] = {D3D_FEATURE_LEVEL_11_0};
-    D3D_FEATURE_LEVEL level;
-    auto result = D3D11CreateDeviceAndSwapChain(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, levels, 1,
-                                                D3D11_SDK_VERSION, &desc, &swap, &device, &level, &context);
-    if (FAILED(result)) {
-        Log("Hardware device failed: " + std::to_string(static_cast<unsigned>(result)));
-        result = D3D11CreateDeviceAndSwapChain(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, 0, levels, 1,
-                                               D3D11_SDK_VERSION, &desc, &swap, &device, &level, &context);
-    }
-    if (FAILED(result)) {
-        Log("Renderer initialization failed: " + std::to_string(static_cast<unsigned>(result)));
-        Clean();
+    if (!CreateRenderer(window, false) && !CreateRenderer(window, true)) {
+        ReportFatal("No Direct3D 11 renderer is available.");
         return 1;
     }
-    Target();
     std::string brand_error;
     brand_logo=cyinsights::LoadBrandLogo(instance,device,brand_error);
     Log(brand_logo?"Embedded brand logo ready":brand_error);
@@ -235,9 +332,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
     UpdateWindow(window);
     {
         cyinsights::SetQuestImageDevice(device);
-        cyinsights::DocumentWorkspace workspace(static_cast<ImTextureID>(reinterpret_cast<uintptr_t>(brand_logo)));
+        cyinsights::DocumentWorkspace workspace(LogoTexture());
         auto& startup_app=workspace.Primary();
         bool multi_trace_smoke=false,ai_control_all=false;int multi_trace_step=0,multi_trace_wait=0;
+        bool device_lost_smoke=false,frame_error_smoke=false;int resilience_frames=0;
         bool document_lifecycle_smoke=false;int document_lifecycle_step=0,document_lifecycle_wait=0;
         bool ai_chat_smoke=false,ai_chat_partial_saved=false;
         bool standalone_ai_smoke=false,standalone_ai_complete=false;size_t standalone_ai_step=0;
@@ -301,6 +399,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
                 loading_snapshot=args[++i];
             else if(argument==L"--multi-trace-smoke")multi_trace_smoke=true;
             else if(argument==L"--document-lifecycle-smoke")document_lifecycle_smoke=true;
+            else if(argument==L"--device-lost-smoke")device_lost_smoke=true;
+            else if(argument==L"--frame-error-smoke")frame_error_smoke=true;
             else if(argument==L"--ai-control-all")ai_control_all=true;
             else if(argument==L"--vulkan-details-view")vulkan_details_view=true;
             else if(argument==L"--navigation-smoke")navigation_smoke=true;
@@ -343,6 +443,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
         auto begin = std::chrono::steady_clock::now();
         bool done = false;
         bool rendered_once=false;
+        bool device_lost=false;std::vector<std::chrono::steady_clock::time_point> device_losses;
         while (!done) {
             if(!test_exit_file.empty()){std::error_code error;if(std::filesystem::is_regular_file(test_exit_file,error))break;}
             auto& app=workspace.Primary();
@@ -367,10 +468,28 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
                     target->Release();
                     target = nullptr;
                 }
-                swap->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN, 0);
+                const auto resized = swap->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN, 0);
                 width = height = 0;
-                Target();
+                if (!Target()) {
+                    Log("Cannot resize the renderer: " + std::to_string(static_cast<unsigned>(resized)));
+                    device_lost = true;
+                }
             }
+            if(device_lost_smoke&&(resilience_frames==15||resilience_frames==40)){++resilience_frames;device_lost=true;}
+            if (device_lost || FAILED(device->GetDeviceRemovedReason())) {
+                device_lost = false;
+                const auto now = std::chrono::steady_clock::now();
+                device_losses.push_back(now);
+                const auto recent = std::count_if(device_losses.begin(), device_losses.end(), [&](auto at) { return now - at < std::chrono::minutes(1); });
+                // A driver failing over and over is replaced by the software renderer.
+                if (!RecoverRenderer(instance, window, workspace, software_renderer || recent > 3)) {
+                    ImGui::SaveIniSettingsToDisk(io.IniFilename);
+                    ReportFatal("The graphics device was lost and could not be restored. Open captures are unchanged on disk.");
+                    ExitProcess(4);
+                }
+                continue;
+            }
+            ++resilience_frames;
             const float dpi=forced_ui_dpi>0?forced_ui_dpi:ImGui_ImplWin32_GetDpiScaleForHwnd(window);
             if(std::abs(cyui::dpi()-dpi)>.01f)cyui::applyDpi(dpi);
             ImGui_ImplDX11_NewFrame();
@@ -535,10 +654,17 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
             }
             auto draw_begin=std::chrono::steady_clock::now();
             ImGui::NewFrame();
-            workspace.Draw();
-            cyinsights::DrawManual();
-            const bool updates_visible=cyinsights::UpdatesVisible();
-            cyinsights::DrawUpdates(rendered_once&&workspace.CanUpdate(),updates_visible?workspace.OpenPaths():std::vector<std::filesystem::path>{});
+            const bool strict=!snapshot.empty()&&!frame_error_smoke;
+            GuardFrame(strict,[&]{workspace.Draw();});
+            GuardFrame(strict,[&]{cyinsights::DrawManual();});
+            GuardFrame(strict,[&]{
+                const bool updates_visible=cyinsights::UpdatesVisible();
+                cyinsights::DrawUpdates(rendered_once&&workspace.CanUpdate(),updates_visible?workspace.OpenPaths():std::vector<std::filesystem::path>{});
+            });
+            if(frame_error_smoke&&resilience_frames==10)GuardFrame(false,[&]{
+                ImGui::Begin("Frame error fixture");ImGui::BeginChild("child");ImGui::PushID(1);ImGui::PushStyleVar(ImGuiStyleVar_Alpha,.5f);ImGui::BeginDisabled();
+                if(ImGui::BeginTable("table",2)){ImGui::TableNextColumn();throw std::runtime_error("Frame error fixture");}
+            });
             if(cyinsights::UpdateExitRequested())done=true;
             if(standalone_ai_smoke&&!standalone_ai_complete&&!workspace.Busy()&&frames>20){
                 auto host=std::filesystem::path(executable).parent_path();
@@ -612,7 +738,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
                 SaveSnapshot(loading_snapshot);loading_snapshot.clear();
             }
             if(ai_chat_smoke&&!snapshot.empty()&&!ai_chat_partial_saved&&app.AiChatSmokeReport().value("partialRendered",false)){auto partial=snapshot;partial+=L".partial.png";SaveSnapshot(partial);ai_chat_partial_saved=true;}
-            if (!snapshot.empty() && ++frames > 20 && !workspace.Busy()&&(!ai_chat_smoke||app.AiChatSmokeReport().value("done",false))&&(!standalone_ai_smoke||standalone_ai_complete)&&(!multi_trace_smoke||multi_trace_step==4)&&(!document_lifecycle_smoke||document_lifecycle_step==4&&++document_lifecycle_wait>8)&&(!vulkan_details_view||vulkan_details_settle>3)&&(!navigation_smoke||navigation_step==11)&&(!diagnostic_smoke||diagnostic_settle>5)&&(!interaction_smoke||interaction_step==16)&&(!activity_range_smoke||activity_step==4)&&(!frame_stats_range_smoke||frame_stats_step==4)) {
+            if (!snapshot.empty() && ++frames > 20 && !workspace.Busy()&&(!device_lost_smoke||resilience_frames>60)&&(!ai_chat_smoke||app.AiChatSmokeReport().value("done",false))&&(!standalone_ai_smoke||standalone_ai_complete)&&(!multi_trace_smoke||multi_trace_step==4)&&(!document_lifecycle_smoke||document_lifecycle_step==4&&++document_lifecycle_wait>8)&&(!vulkan_details_view||vulkan_details_settle>3)&&(!navigation_smoke||navigation_step==11)&&(!diagnostic_smoke||diagnostic_settle>5)&&(!interaction_smoke||interaction_step==16)&&(!activity_range_smoke||activity_step==4)&&(!frame_stats_range_smoke||frame_stats_step==4)) {
                 if(ai_chat_smoke){auto proof=snapshot;proof+=L".chat.json";std::ofstream(proof)<<app.AiChatSmokeReport().dump(2);if(!app.AiChatSmokeReport().value("passed",false))return 26;}
                 if (!SaveSnapshot(snapshot))
                     return 2;
@@ -644,7 +770,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
                 ImGui::UpdatePlatformWindows();
                 ImGui::RenderPlatformWindowsDefault();
             }
-            swap->Present(1, 0);
+            const auto presented = swap->Present(1, 0);
+            if (DeviceLost(presented))
+                device_lost = true;
             rendered_once=true;
         }
         if(!ui_profile.empty()){
@@ -666,4 +794,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
     UnregisterClassW(wc.lpszClassName, instance);
     Log("Closed");
     return 0;
+}
+int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
+    try {
+        return Run(instance);
+    } catch (const std::exception& e) {
+        ReportFatal(e.what());
+        return 3;
+    }
 }

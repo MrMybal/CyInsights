@@ -9,7 +9,7 @@ next:
 order: 104
 kind: api
 symbol: pin_counter
-revision: 108e36e44471
+revision: 2d9b8605223f
 ---
 
 Show or hide one counter curve on the shared native timeline.

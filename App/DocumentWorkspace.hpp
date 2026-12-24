@@ -6,7 +6,11 @@ namespace cyinsights {
 class DocumentWorkspace {
 public:
     explicit DocumentWorkspace(ImTextureID logo);
+    ~DocumentWorkspace(){sweep_cancel_=true;}
     Application& Primary(){return *documents_.front().app;}
+    // Textures belong to one graphics device: release them, then provide the new logo.
+    void DeviceLost(){logo_=0;for(auto& doc:documents_)doc.app->DeviceLost();}
+    void SetBrandLogo(ImTextureID logo){logo_=logo;for(auto& doc:documents_)doc.app->SetBrandLogo(logo);}
     void Open(const fs::path& path);
     void Draw();
     bool Busy() const;
@@ -30,5 +34,7 @@ private:
     std::vector<Document> documents_;
     std::vector<fs::path> pending_open_;
     std::vector<std::future<void>> closing_;
+    std::atomic<bool> sweep_cancel_{false};
+    std::future<void> sweep_; // Caches left by processes that no longer run.
 };
 }

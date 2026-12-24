@@ -9,7 +9,7 @@ next: operation-query-frames-query-frames
 order: 110
 kind: api
 symbol: query_comparison
-revision: 108e36e44471
+revision: 2d9b8605223f
 ---
 
 Rank B-minus-A timing changes using native full-population totals. Match by name/domain, never assume common IDs or clocks. Each interval has independent seconds.

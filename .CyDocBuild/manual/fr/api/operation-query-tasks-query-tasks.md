@@ -9,7 +9,7 @@ next: operation-query-task-links-query-task-links
 order: 101
 kind: api
 symbol: query_tasks
-sourceRevision: 108e36e44471
+sourceRevision: 2d9b8605223f
 ---
 
 Parcourir les tâches natives enregistrées ou, sur demande explicite, les candidats issus des scopes CPU. Aucun délai de file n’est inventé.

@@ -9,7 +9,7 @@ next: operation-query-vulkan-passes-query-vulkan-passes
 order: 100
 kind: api
 symbol: query_gpu
-sourceRevision: 108e36e44471
+sourceRevision: 2d9b8605223f
 ---
 
 Examiner la frame chargée du collecteur Windows optionnel : commandes, pipelines, shaders et ressources. Aucun contenu d’image ou de tampon n’est renvoyé ; les identités Unreal et les durées GPU ne sont pas inventées. Sur Quest, utiliser les scopes natifs et query_vulkan_passes.

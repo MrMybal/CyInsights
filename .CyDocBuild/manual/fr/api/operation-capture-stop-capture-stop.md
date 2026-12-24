@@ -9,7 +9,7 @@ next:
 order: 104
 kind: api
 symbol: capture_stop
-sourceRevision: 108e36e44471
+sourceRevision: 2d9b8605223f
 ---
 
 Arrêter uniquement l’enregistrement détenu par cette application ; la finalisation de l’archive continue en arrière-plan.

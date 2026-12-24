@@ -9,7 +9,7 @@ next: operation-focus-view-focus-view
 order: 103
 kind: api
 symbol: get_metadata
-revision: 108e36e44471
+revision: 2d9b8605223f
 ---
 
 Read recorded capture metadata, sources and clock declarations. Missing metadata is not inferred.

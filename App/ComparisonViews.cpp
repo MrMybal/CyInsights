@@ -28,10 +28,7 @@ double SortValue(const ComparisonRow& row,int column,ComparisonMode mode) {
 }
 void Application::OpenComparison(const fs::path& file) {
     if(AnalysisBusy()){message_="Wait for the active analysis before loading comparison B";return;}
-    wchar_t temp[32768]{};GetTempPathW(32768,temp);
-    auto cache=fs::path(temp)/"CyInsights"/("comparison_"+std::to_string(GetCurrentProcessId())+"_"+
-        std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
-    if(comparison_reader_.Start(file,fs::u8path(exe_),cache,comparison_message_)) {
+    if(comparison_reader_.Start(file,fs::u8path(exe_),CaptureCache::Create("comparison_"),comparison_message_)) {
         comparison_message_="Loading comparison B in background...";show_comparison_=true;session_view_=false;comparison_frame_b_=0;
     }
     message_=comparison_message_;

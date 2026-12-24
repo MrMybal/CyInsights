@@ -9,7 +9,7 @@ next:
 order: 101
 kind: api
 symbol: query_vulkan_passes
-sourceRevision: 108e36e44471
+sourceRevision: 2d9b8605223f
 ---
 
 Lire les arguments de dessin des sous-passes Vulkan enregistrées dans un intervalle. Seul l’intervalle GPU parent est disponible ; les coûts des sous-passes, les noms Unreal et les valeurs des tampons indirects restent inconnus. Une nouvelle capture contenant ces événements est nécessaire.

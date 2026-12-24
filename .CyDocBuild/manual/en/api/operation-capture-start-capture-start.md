@@ -9,7 +9,7 @@ next: operation-capture-gpu-capture-gpu
 order: 101
 kind: api
 symbol: capture_start
-revision: 108e36e44471
+revision: 2d9b8605223f
 ---
 
 Start a remote development capture and stream to PC. State changes are persistent app actions; SDK cancellation does not stop recording.
@@ -195,7 +195,8 @@ Permissions: `remoteCapture`
         "adb_path": {
           "type": "string",
           "default": "",
-          "maxLength": 4096
+          "maxLength": 4096,
+          "description": "Kept for compatibility and must stay empty: an operation cannot choose the program to run. CyInsights uses the ADB selected in its capture options, or detects it."
         },
         "device": {
           "type": "string",

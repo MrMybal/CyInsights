@@ -9,7 +9,7 @@ next: operation-query-relations-query-relations
 order: 112
 kind: api
 symbol: query_scopes
-revision: 108e36e44471
+revision: 2d9b8605223f
 ---
 
 Read bounded individual native scopes without exporting millions of events. Stable physical pages, start-in-range selection; unfinished endpoints are null.

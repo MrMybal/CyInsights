@@ -9,7 +9,7 @@ next: operation-show-histogram-show-histogram
 order: 106
 kind: api
 symbol: detect_issues
-revision: 108e36e44471
+revision: 2d9b8605223f
 ---
 
 Budget overruns with costs including/excluding recognized waits, probable causes and unavailable GPU. Heuristics are not causal proof.

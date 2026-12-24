@@ -9,7 +9,7 @@ next: operation-list-functions-list-functions
 order: 102
 kind: api
 symbol: list_threads
-revision: 108e36e44471
+revision: 2d9b8605223f
 ---
 
 Paged native thread identities and GPU lanes.

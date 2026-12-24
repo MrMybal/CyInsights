@@ -9,7 +9,7 @@ next: operation-load-activities-load-activities
 order: 102
 kind: api
 symbol: query_task_links
-sourceRevision: 108e36e44471
+sourceRevision: 2d9b8605223f
 ---
 
 Lire les phases du cycle de vie et les dépendances des tâches natives par pages. Un identifiant de tâche native est nécessaire ; les candidats issus de scopes CPU n’en ont pas.

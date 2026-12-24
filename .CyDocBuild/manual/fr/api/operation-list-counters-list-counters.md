@@ -9,7 +9,7 @@ next: operation-load-counters-load-counters
 order: 100
 kind: api
 symbol: list_counters
-sourceRevision: 108e36e44471
+sourceRevision: 2d9b8605223f
 ---
 
 Lister les compteurs natifs, les métriques Meta et les statistiques par frame, avec leurs types, unités et motifs d’indisponibilité.

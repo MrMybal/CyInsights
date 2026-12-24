@@ -9,7 +9,7 @@ next: operation-filter-function-filter-function
 order: 100
 kind: api
 symbol: set_range
-revision: 108e36e44471
+revision: 2d9b8605223f
 ---
 
 Select a time interval shared by native analysis panels; optionally focus Timing.

@@ -9,7 +9,7 @@ next: operation-list-activity-lanes-list-activity-lanes
 order: 103
 kind: api
 symbol: load_activities
-revision: 108e36e44471
+revision: 2d9b8605223f
 ---
 
 Decode recorded network, storage, loading and memory providers in background. Poll get_state.activities; unavailable channels are not recreated.

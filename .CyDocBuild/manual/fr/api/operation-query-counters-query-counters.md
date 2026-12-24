@@ -9,7 +9,7 @@ next: operation-query-frame-stats-query-frame-stats
 order: 102
 kind: api
 symbol: query_counters
-sourceRevision: 108e36e44471
+sourceRevision: 2d9b8605223f
 ---
 
 Calculer des résumés sur toutes les observations de l’intervalle, avec des classes temporelles et des pages d’échantillons optionnelles. Les entiers restent des chaînes exactes ; les moyennes sont flottantes. Les valeurs absentes ne sont pas prolongées.

@@ -9,7 +9,7 @@ next: operation-pin-counter-pin-counter
 order: 103
 kind: api
 symbol: query_frame_stats
-revision: 108e36e44471
+revision: 2d9b8605223f
 ---
 
 Values observed inside each frame for one counter. Missing values are null; delayed GPU/stat results keep their recorded frame provenance.

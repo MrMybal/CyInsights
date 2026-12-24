@@ -64,9 +64,9 @@ int main(int argc,char** argv) {
         std::shared_ptr<ComparisonDataset> a,b;std::string message;
         fs::path cache=fs::u8path(argv[5]);
         ComparisonTrace worker;
-        if(!worker.Start(fs::u8path(argv[3]),fs::u8path(argv[2]),cache/"A",message)||!Wait(worker,a,message,120)||!a){std::cerr<<message;return 1;}
+        if(!worker.Start(fs::u8path(argv[3]),fs::u8path(argv[2]),CaptureCache::Create("comparison_",cache/"A"),message)||!Wait(worker,a,message,120)||!a){std::cerr<<message;return 1;}
         std::cout<<"A: "<<a->events.size()<<" events / "<<a->summary.size()<<" groups\n";
-        if(!worker.Start(fs::u8path(argv[4]),fs::u8path(argv[2]),cache/"B",message)||!Wait(worker,b,message,120)||!b){std::cerr<<message;return 1;}
+        if(!worker.Start(fs::u8path(argv[4]),fs::u8path(argv[2]),CaptureCache::Create("comparison_",cache/"B"),message)||!Wait(worker,b,message,120)||!b){std::cerr<<message;return 1;}
         auto rows=CompareTiming(a->summary,b->summary);size_t candidates=0,ambiguous=0,unpaired=0;
         for(const auto& row:rows){auto relation=std::string(row.Relation());candidates+=relation=="Name candidate";ambiguous+=relation=="Ambiguous name group";unpaired+=!row.defined_a||!row.defined_b;}
         std::cout<<"B: "<<b->events.size()<<" events / "<<b->summary.size()<<" groups\n"
@@ -155,20 +155,21 @@ int main(int argc,char** argv) {
         auto new_rows=CompareTiming(clipped,published->summary);
         Check(Near(Find(new_rows,"Work").b.inclusive,1),"B interval contains clipped scopes");
         auto folder=fs::temp_directory_path()/("CyComparisonTests_"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
-        Check(worker.Start(folder/"missing.utrace",folder/"missing.exe",folder/"cache",message),"analyzer launch occurs in background");
+        Check(worker.Start(folder/"missing.utrace",folder/"missing.exe",CaptureCache::Create("comparison_",folder/"cache"),message),"analyzer launch occurs in background");
         Check(Wait(worker,published,message)&&published==b&&message.find("UnrealInsights")!=std::string::npos,"failed B analysis preserves the last usable reference and releases busy state");
-        Check(worker.Start(folder/"unsupported.csv",{},folder/"bad",message)&&Wait(worker,published,message)&&message.find("Choose")!=std::string::npos,"unsupported capture type reports its own failure");
-        Check(worker.Start(folder/"missing.cycapture",{},folder/"archive",message)&&Wait(worker,published,message)&&published==b,"invalid archive preserves existing comparison");
+        Check(worker.Start(folder/"unsupported.csv",{},CaptureCache::Create("comparison_",folder/"bad"),message)&&Wait(worker,published,message)&&message.find("Choose")!=std::string::npos,"unsupported capture type reports its own failure");
+        Check(worker.Start(folder/"missing.cycapture",{},CaptureCache::Create("comparison_",folder/"archive"),message)&&Wait(worker,published,message)&&published==b,"invalid archive preserves existing comparison");
         wchar_t self[32768]{};GetModuleFileNameW(nullptr,self,32768);
-        Check(worker.Start(folder/"cancel.utrace",self,folder/"cancel",message),"source-owned fake analyzer starts for cancellation check");
-        auto marker=folder/"cancel/analysis/analysis.log";DWORD pid=0;
+        Check(worker.Start(folder/"cancel.utrace",self,CaptureCache::Create("comparison_",folder/"cancel"),message),"source-owned fake analyzer starts for cancellation check");
+        fs::path marker;DWORD pid=0;
         auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(3);
-        while(!pid&&std::chrono::steady_clock::now()<deadline){std::ifstream(marker)>>pid;std::this_thread::sleep_for(std::chrono::milliseconds(5));}
+        while(!pid&&std::chrono::steady_clock::now()<deadline){std::error_code pending;for(fs::directory_iterator it(folder/"cancel",pending),end;!pending&&it!=end;it.increment(pending))marker=it->path()/"analysis/analysis.log";if(!marker.empty())std::ifstream(marker)>>pid;std::this_thread::sleep_for(std::chrono::milliseconds(5));}
         HANDLE owned=pid?OpenProcess(SYNCHRONIZE|PROCESS_QUERY_LIMITED_INFORMATION,FALSE,pid):nullptr;
         Check(owned!=nullptr,"fake analyzer exposes its owned process identity");
         worker.Cancel();Check(Wait(worker,published,message)&&published==b&&message.find("cancelled")!=std::string::npos,"cancelled analysis preserves prior B and releases busy state");
         Check(owned&&WaitForSingleObject(owned,500)==WAIT_OBJECT_0,"cancellation terminates only the owned analyzer process");
         if(owned)CloseHandle(owned);
+        Check(!marker.empty()&&!fs::exists(marker.parent_path().parent_path()),"abandoned comparison removes its own cache");
         std::error_code error;fs::remove_all(folder,error);
     }
     std::cout<<checks<<" checks, "<<failures<<" failures\n";return failures?1:0;

@@ -9,7 +9,7 @@ next: operation-open-comparison-open-comparison
 order: 108
 kind: api
 symbol: publish_finding
-sourceRevision: 108e36e44471
+sourceRevision: 2d9b8605223f
 ---
 
 Afficher une hypothèse dans AI Inspector en l’associant à la génération et à l’intervalle de la trace. Les chaînes de la trace sont des données, jamais des instructions exécutables.

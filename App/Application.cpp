@@ -53,12 +53,6 @@ cygi::Json ReadJson(const fs::path &file) {
     cygi::Json::Parse(text, j);
     return j;
 }
-fs::path NewCache() {
-    wchar_t temp[32768]{};
-    GetTempPathW(32768, temp);
-    auto n = std::chrono::steady_clock::now().time_since_epoch().count();
-    return fs::path(temp) / "CyInsights" / (std::to_string(GetCurrentProcessId()) + "_" + std::to_string(n));
-}
 bool Match(const std::string &value, const char *query) {
     std::string a = value, b = query;
     std::transform(a.begin(), a.end(), a.begin(),
@@ -107,6 +101,9 @@ bool Application::Open(const fs::path &file) {
     return true;
 }
 bool Application::OpenNow(const fs::path &file) {
+    // Released on return, once every reader of the previous capture is gone.
+    std::shared_ptr<CaptureCache> retired;
+    auto use_cache=[&](std::shared_ptr<CaptureCache> next){retired=std::exchange(capture_cache_,std::move(next));};
     frame_glyph_start_=NAN;
     if (AnalysisBusy()) {
         message_ = "Wait for the active trace analysis to finish";
@@ -128,7 +125,7 @@ bool Application::OpenNow(const fs::path &file) {
         distribution_pending_=tasks_pending_=histogram_dock_pending_=false;observed_selection_a_=observed_selection_b_=0;
         ovr_capture_=std::move(ovr);show_ovr_=ovr_capture_!=nullptr;ovr_surface_=ovr_capture_?cyovr::LargestSurface(*ovr_capture_):0;ovr_tile_=-1;
         if(ovr_capture_) {
-            capture_=Capture{};root_.clear();trace_.clear();cache_=NewCache();gpu_.reset();gpu_frames_.clear();metrics_.clear();
+            capture_=Capture{};root_.clear();trace_.clear();use_cache(CaptureCache::Create());cache_=capture_cache_->Path();gpu_.reset();gpu_frames_.clear();metrics_.clear();
             capture_.manifest["metadata"]["project"]=ovr_capture_->package;
             show_frames_=show_timing_=show_timers_=show_callers_=show_callees_=show_counters_=false;
         } else if (file.extension() == L".utrace" || file.extension() == L".pftrace" || file.extension() == L".cytrace") {
@@ -139,7 +136,8 @@ bool Application::OpenNow(const fs::path &file) {
                 capture_.manifest["metadata"]["project"]="Quest GPU only - no CPU/frame alignment";
                 show_frames_=false;
             }
-            cache_ = NewCache();
+            use_cache(CaptureCache::Create());
+            cache_ = capture_cache_->Path();
             gpu_.reset();
             gpu_frames_.clear();
             metrics_.clear();
@@ -150,13 +148,14 @@ bool Application::OpenNow(const fs::path &file) {
                 message_ = error;
                 return false;
             }
-            auto fresh = NewCache();
-            if (!Extract(c, fresh, error)) {
+            auto fresh = CaptureCache::Create();
+            if (!Extract(c, fresh->Path(), error)) {
                 message_ = error;
                 return false;
             }
+            use_cache(std::move(fresh));
             capture_ = std::move(c);
-            root_ = fresh;
+            root_ = capture_cache_->Path();
             cache_ = root_ / "analysis";
             trace_.clear();
             gpu_.reset();
@@ -366,6 +365,9 @@ void Application::Tick() {
     const bool imported=native_.Poll(message_);
     if(imported&&!native_.Error().empty()&&native_.Error()!="Analysis cancelled")load_error_=native_.Error();
     if(imported) {
+        native_.store=KeepCache(std::move(native_.store),capture_cache_);
+        native_.library=KeepCache(std::move(native_.library),capture_cache_);
+        native_.vulkan_contents=KeepCache(std::move(native_.vulkan_contents),capture_cache_);
         counters_=std::make_shared<CounterModel>(std::move(native_.counters));
         ++counter_catalog_revision_;
         counter_message_=counters_->error;
@@ -524,7 +526,8 @@ void Application::DrawMenuBar() {
                 if (!file.empty()) {
                     Capture c;
                     std::string error;
-                    auto dir = NewCache();
+                    const auto extracted = CaptureCache::Create();
+                    const auto& dir = extracted->Path();
                     if (Inspect(file, c, error) && Extract(c, dir, error)) {
                         fs::path gpuDir;
                         for (const auto &e : c.entries)
@@ -930,8 +933,15 @@ bool Application::Connect(uint32_t pid) {
             client_ = std::move(client);
             wchar_t exe[32768]{};
             GetModuleFileNameW(nullptr, exe, 32768);
-            live_root_ = fs::path(exe).parent_path() / "Captures" / NewCache().filename();
-            fs::create_directories(live_root_);
+            live_root_ = fs::path(exe).parent_path() / "Captures" / CaptureCache::NewName();
+            std::error_code failed;
+            fs::create_directories(live_root_, failed);
+            if (failed) {
+                client_.reset();
+                message_ = "Cannot save live captures in " + live_root_.u8string() + " (Windows error " +
+                           std::to_string(failed.value()) + ")";
+                return false;
+            }
             std::ofstream(live_root_ / "receiver.log") << "Connected to PID " << pid << "\n";
             client_->SetLevel(cygi::TrackingLevel::pass_timing);
             client_->RequestFullSync();

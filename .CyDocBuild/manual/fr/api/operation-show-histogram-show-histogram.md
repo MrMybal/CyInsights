@@ -9,7 +9,7 @@ next: operation-publish-finding-publish-finding
 order: 107
 kind: api
 symbol: show_histogram
-sourceRevision: 108e36e44471
+sourceRevision: 2d9b8605223f
 ---
 
 Ouvrir l’histogramme d’une fonction à côté de Timing, en suivant l’intervalle sélectionné.

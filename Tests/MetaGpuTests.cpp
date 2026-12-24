@@ -143,6 +143,27 @@ int main(int argc,char** argv){
             if(running_game)check(Read(dir/"flush-script")=="if test -d /proc/987; then echo alive; else echo gone; fi","ADB flush polling uses one intact remote script, not an argv-style nested shell");
             if(preparation_failed)fs::remove(dir/"disabled");
         }
+        // The companion's tiles complete a native capture; their transfer failing never discards it.
+        for(const bool transferred:{true,false}){
+            const std::string id="11111111-2222-4333-8444-555555555555";
+            Write(dir/"companion-reply",R"({"tiles_recording":true,"active":false,"recording_id":")"+id+R"(","error":"","samples":1,"images":0})");
+            fs::remove(dir/"companion-export.cycapture");std::string packed;
+            check(cyinsights::Pack(dir/"tile-input",dir/"companion-export.cycapture",packed),"Tile export fixture packs again");
+            if(!transferred)Write(dir/"companion-export.cycapture",Read(dir/"companion-export.cycapture")+"corrupt");
+            Write(dir/"restarted","already running fixture");FakeRemoteRestart game(dir);cyinsights::RemoteCapture capture;cyinsights::RemoteOptions remote;
+            remote.ipv4="127.0.0.1";remote.control_port=game.port;remote.output_directory=dir/(transferred?"tiles_ok":"tiles_lost");remote.seconds=.5;remote.quest_tiles=true;
+            remote.meta_gpu.enabled=false;remote.meta_gpu.adb=exe;remote.meta_gpu.device="fakeQuest";remote.meta_gpu.package="com.test.Game";
+            check(capture.Start(remote),"Capture with Quest tiles accepted");const auto deadline=std::chrono::steady_clock::now()+std::chrono::minutes(1);
+            while(capture.Snapshot().Busy()&&std::chrono::steady_clock::now()<deadline)std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            const auto result=capture.Snapshot();cyinsights::Capture archived;std::string why;
+            if(result.state!=cyinsights::RemoteState::complete)std::cerr<<"Tile fixture did not complete: "<<result.message<<"; "<<result.tile_message<<'\n';
+            check(result.state==cyinsights::RemoteState::complete&&cyinsights::Inspect(result.archive,archived,why),"Native capture is packaged whatever happens to its tiles");
+            bool native=false,payload=false;cygi::Json tiles;
+            for(const auto& source:archived.manifest["sources"].Items()){native|=source["id"].AsString()=="unreal.trace";if(source["id"].AsString()=="quest.ovr.tiles")tiles=source;}
+            for(const auto& entry:archived.entries)payload|=entry.name.rfind("quest-tiles",0)==0;
+            check(native&&payload==transferred&&tiles["status"].AsString()==(transferred?"measured":"unavailable"),"Lost Quest tiles are declared unavailable without partial files");
+            if(!transferred)check(tiles["reason"].AsString().find("transfer failed")!=std::string::npos&&result.tile_message.find("native capture is kept")!=std::string::npos,"The lost tiles' reason stays visible");
+        }
         WSACleanup();
         SetEnvironmentVariableW(L"CYINSIGHTS_TEST_META_ROOT",nullptr);fs::remove_all(dir);std::cout<<checks<<" Meta GPU checks passed\n";return 0;
     }catch(const std::exception& e){SetEnvironmentVariableW(L"CYINSIGHTS_TEST_META_ROOT",nullptr);std::cerr<<e.what()<<'\n';return 1;}

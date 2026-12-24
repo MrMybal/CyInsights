@@ -9,7 +9,7 @@ next: operation-query-activities-query-activities
 order: 104
 kind: api
 symbol: list_activity_lanes
-sourceRevision: 108e36e44471
+sourceRevision: 2d9b8605223f
 ---
 
 Lister les pistes enregistrées, leurs unités et leurs nombres d’événements.

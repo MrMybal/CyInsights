@@ -9,7 +9,7 @@ next: operation-hotspots-hotspots
 order: 103
 kind: api
 symbol: list_functions
-sourceRevision: 108e36e44471
+sourceRevision: 2d9b8605223f
 ---
 
 Lister par pages les identités des fonctions natives, en excluant celles des frames.

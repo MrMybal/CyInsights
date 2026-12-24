@@ -9,7 +9,7 @@ next: operation-query-scopes-query-scopes
 order: 111
 kind: api
 symbol: query_frames
-revision: 108e36e44471
+revision: 2d9b8605223f
 ---
 
 Paged frames with GPU/Game/Render costs including/excluding recognized waits and probable budget cause. Frame IDs and missing costs remain explicit.

@@ -9,7 +9,7 @@ next:
 order: 105
 kind: api
 symbol: query_activities
-sourceRevision: 108e36e44471
+sourceRevision: 2d9b8605223f
 ---
 
 Lire des résumés par piste et, en option, des pages de 128 événements ou des classes temporelles. Les durées peuvent se chevaucher ; les jauges ne s’additionnent pas comme du trafic. kind isole réseau, stockage, chargement ou mémoire.

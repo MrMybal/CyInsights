@@ -9,7 +9,7 @@ next: operation-histogram-histogram
 order: 104
 kind: api
 symbol: hotspots
-sourceRevision: 108e36e44471
+sourceRevision: 2d9b8605223f
 ---
 
 Classer les durées inclusives ou exclusives limitées à l’intervalle. La somme des durées inclusives imbriquées ne représente pas le taux d’utilisation d’un thread.

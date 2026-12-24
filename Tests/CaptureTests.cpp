@@ -1,5 +1,7 @@
 // Copyright (C) 2026 Cyberalien. AGPL-3.0-or-later.
 #include "Capture.hpp"
+#include "CaptureCache.hpp"
+#include <Windows.h>
 #include <fstream>
 #include <iostream>
 #include <chrono>
@@ -39,5 +41,40 @@ int main(){
     test(cyinsights::MapClock(a.ticks-1,a,seconds)&&std::abs(seconds-1.999999)<1e-12,"map before clock anchor without unsigned wrap");
     a.frequency=0;test(!cyinsights::MapClock(0,a,seconds),"missing frequency is unavailable");
     a.frequency=1;a.uncertainty_seconds=-1;test(!cyinsights::MapClock(0,a,seconds),"invalid clock uncertainty");
+    {
+        auto nested=[](size_t depth,bool object){std::string text;for(size_t i=0;i<depth;++i)text+=object?"{\"a\":":"[";text+="1";for(size_t i=0;i<depth;++i)text+=object?"}":"]";return text;};
+        cygi::Json parsed;std::string problem;
+        test(cygi::Json::Parse(nested(256,false),parsed,&problem)&&cygi::Json::Parse(nested(256,true),parsed,&problem),"documents nested far beyond real captures are read");
+        for(size_t depth:{size_t(257),size_t(2000),size_t(200000)})for(bool object:{false,true}) {
+            problem.clear();test(!cygi::Json::Parse(nested(depth,object),parsed,&problem)&&problem.find("nesting")!=std::string::npos,"excessive nesting is refused instead of exhausting the stack");}
+        test(cygi::Json::Parse("["+nested(200,false)+","+nested(200,true)+"]",parsed,&problem),"sibling containers do not accumulate depth");
+        fs::create_directory(dir/"deep");std::ofstream(dir/"deep/manifest.json")<<nested(100000,true);
+        test(!cyinsights::Pack(dir/"deep",dir/"deep.cycapture",error),"malformed manifest is an ordinary capture error");
+    }
+    {
+        const auto root=dir/"caches";
+        auto cache=cyinsights::CaptureCache::Create({},root);const auto path=cache->Path();fs::create_directories(path/"analysis");std::ofstream(path/"analysis/timing.cyindex")<<"index";
+        test(cyinsights::CaptureCache::Create({},root)->Path()!=path,"each opened capture has its own cache");
+        struct Reader {std::ifstream file;};
+        auto reader=std::make_shared<Reader>();reader->file.open(path/"analysis/timing.cyindex");
+        auto shared=cyinsights::KeepCache(std::move(reader),cache);auto worker=shared;
+        cache.reset();shared.reset();test(fs::exists(path/"analysis/timing.cyindex"),"background work keeps the cache of a closed capture");
+        worker.reset();test(!fs::exists(path),"the last reader closes its files, then removes the cache");
+        test(!cyinsights::KeepCache(std::shared_ptr<Reader>(),cyinsights::CaptureCache::Create({},root)),"a missing reader stays missing");
+        // A finished process stands for one that crashed.
+        wchar_t command[]=L"cmd.exe /c exit";STARTUPINFOW startup{sizeof(startup)};PROCESS_INFORMATION process{};
+        test(CreateProcessW(nullptr,command,nullptr,nullptr,FALSE,CREATE_NO_WINDOW,nullptr,nullptr,&startup,&process)!=0,"short-lived process starts");
+        WaitForSingleObject(process.hProcess,10000);const auto dead=std::to_string(process.dwProcessId),live=std::to_string(GetCurrentProcessId());CloseHandle(process.hThread);
+        const char* kept[]={"notes","12_34_56","comparison_12","12_","_34","report_12_34"};
+        for(const auto& name:{dead+"_100","comparison_"+dead+"_100",live+"_100"})fs::create_directories(root/name/"analysis");
+        for(const auto* name:kept)fs::create_directories(root/name);std::ofstream(root/(dead+"_200"))<<"file";
+        CloseHandle(process.hProcess);
+        test(cyinsights::CaptureCache::RemoveAbandoned(root)==2&&!fs::exists(root/(dead+"_100"))&&!fs::exists(root/("comparison_"+dead+"_100")),"caches of ended processes are removed");
+        bool intact=fs::exists(root/(live+"_100"))&&fs::exists(root/(dead+"_200"));for(const auto* name:kept)intact&=fs::exists(root/name);
+        test(intact,"running instances and unrelated names are untouched");
+        std::atomic<bool> cancel{true};fs::create_directories(root/(dead+"_300"));
+        test(cyinsights::CaptureCache::RemoveAbandoned(root,&cancel)==0&&fs::exists(root/(dead+"_300")),"closing the application interrupts the cleanup");
+        test(cyinsights::CaptureCache::RemoveAbandoned(dir/"absent")==0,"a missing cache folder is not an error");
+    }
     std::error_code ec;fs::remove_all(dir,ec);std::cout<<checks<<" checks, "<<failures<<" failures\n";return failures?1:0;
 }

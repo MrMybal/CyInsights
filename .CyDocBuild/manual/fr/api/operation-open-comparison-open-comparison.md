@@ -9,7 +9,7 @@ next: operation-query-comparison-query-comparison
 order: 109
 kind: api
 symbol: open_comparison
-sourceRevision: 108e36e44471
+sourceRevision: 2d9b8605223f
 ---
 
 Charger la capture B dans Compare en gardant A ouverte. La source persistante reste en lecture seule et n’est pas copiée dans une tâche SDK ; suivre get_state.comparison.

@@ -9,7 +9,7 @@ next: operation-list-activity-lanes-list-activity-lanes
 order: 103
 kind: api
 symbol: load_activities
-sourceRevision: 108e36e44471
+sourceRevision: 2d9b8605223f
 ---
 
 Décoder en arrière-plan les sources réseau, stockage, chargement et mémoire enregistrées. Suivre get_state.activities ; les canaux absents ne sont pas recréés.

@@ -9,7 +9,7 @@ next: operation-capture-start-capture-start
 order: 100
 kind: api
 symbol: capture_probe
-revision: 108e36e44471
+revision: 2d9b8605223f
 ---
 
 Probe a development game/Quest plugin by IPv4; no capture starts.

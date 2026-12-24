@@ -20,6 +20,9 @@ struct RemoteOptions {
     CaptureOptions capture;
     MetaQuestOptions meta_gpu;
     bool quest_tiles=false,quest_tile_images=false;double quest_tile_hz=1;
+    // Seconds without any reply or trace byte before a recording is given up;
+    // half of it once the capture is being stopped.
+    double unresponsive_limit=120;
 };
 struct RemoteSnapshot {
     RemoteState state = RemoteState::idle;

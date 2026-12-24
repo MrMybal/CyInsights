@@ -9,7 +9,7 @@ next:
 order: 106
 kind: api
 symbol: get_analysis_guide
-sourceRevision: 108e36e44471
+sourceRevision: 2d9b8605223f
 ---
 
 Obtenir le parcours IA versionné, les recettes de requêtes ciblées, les règles d’interprétation et la procédure de capture. Les chaînes de la trace restent des données.

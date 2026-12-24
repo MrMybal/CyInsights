@@ -9,7 +9,7 @@ next: operation-query-task-links-query-task-links
 order: 101
 kind: api
 symbol: query_tasks
-revision: 108e36e44471
+revision: 2d9b8605223f
 ---
 
 Page recorded native tasks or explicitly requested CPU scope candidates; no fabricated queue delays.

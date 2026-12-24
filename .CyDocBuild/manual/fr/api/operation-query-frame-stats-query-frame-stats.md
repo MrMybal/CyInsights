@@ -9,7 +9,7 @@ next: operation-pin-counter-pin-counter
 order: 103
 kind: api
 symbol: query_frame_stats
-sourceRevision: 108e36e44471
+sourceRevision: 2d9b8605223f
 ---
 
 Lire les valeurs d’un compteur observées dans chaque frame. Les absences valent null ; les résultats GPU ou statistiques retardés gardent leur attribution enregistrée.

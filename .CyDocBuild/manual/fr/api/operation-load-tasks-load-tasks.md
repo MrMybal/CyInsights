@@ -9,7 +9,7 @@ next: operation-query-tasks-query-tasks
 order: 100
 kind: api
 symbol: load_tasks
-sourceRevision: 108e36e44471
+sourceRevision: 2d9b8605223f
 ---
 
 Démarrer le lecteur natif TaskTrace de l’installation UE 5.5–5.8 ; suivre le chargement avec get_state.

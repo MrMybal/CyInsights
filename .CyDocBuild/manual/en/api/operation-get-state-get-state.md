@@ -9,7 +9,7 @@ next: operation-open-trace-open-trace
 order: 100
 kind: api
 symbol: get_state
-revision: 108e36e44471
+revision: 2d9b8605223f
 ---
 
 Compact state, trace generation, availability, current selection and remote capture status.

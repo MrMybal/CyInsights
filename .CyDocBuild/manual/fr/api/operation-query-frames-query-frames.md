@@ -9,7 +9,7 @@ next: operation-query-scopes-query-scopes
 order: 111
 kind: api
 symbol: query_frames
-sourceRevision: 108e36e44471
+sourceRevision: 2d9b8605223f
 ---
 
 Parcourir les frames avec les coûts GPU, GameThread et RenderThread, avec et sans les attentes reconnues, ainsi que la cause probable du dépassement. Les identifiants et les coûts manquants restent explicites.

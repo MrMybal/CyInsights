@@ -9,7 +9,7 @@ next: operation-list-threads-list-threads
 order: 101
 kind: api
 symbol: filter_function
-revision: 108e36e44471
+revision: 2d9b8605223f
 ---
 
 Highlight every occurrence of an exact full name, across native identities; empty string clears.

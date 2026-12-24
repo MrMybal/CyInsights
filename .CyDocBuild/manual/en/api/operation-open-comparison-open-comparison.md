@@ -9,7 +9,7 @@ next: operation-query-comparison-query-comparison
 order: 109
 kind: api
 symbol: open_comparison
-revision: 108e36e44471
+revision: 2d9b8605223f
 ---
 
 Load capture B for the existing native Compare view. Keeps A open. Persistent read-only source, no SDK job copy; poll get_state.comparison.

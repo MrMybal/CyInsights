@@ -9,7 +9,7 @@ next: operation-capture-status-capture-status
 order: 102
 kind: api
 symbol: capture_gpu
-sourceRevision: 108e36e44471
+sourceRevision: 2d9b8605223f
 ---
 
 Demander un instantané GPU borné pendant une capture distante détenue par cette application. Un enregistreur Windows connecté est nécessaire. Le transfert de cette charge GPU dans l’archive PC n’est pas implémenté ; consulter capture_status pour connaître l’acceptation ou le refus.

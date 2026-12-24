@@ -9,7 +9,7 @@ next:
 order: 113
 kind: api
 symbol: query_relations
-revision: 108e36e44471
+revision: 2d9b8605223f
 ---
 
 Direct callers/callees from native recorded depth/containment, clipped to the interval. Reject ambiguous source nesting.

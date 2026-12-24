@@ -9,7 +9,7 @@ next: operation-query-counters-query-counters
 order: 101
 kind: api
 symbol: load_counters
-revision: 108e36e44471
+revision: 2d9b8605223f
 ---
 
 Load counter samples asynchronously. frameOnly reads plugin per-frame snapshots without the external counter export. Poll get_state.counters.

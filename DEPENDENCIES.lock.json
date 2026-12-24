@@ -10,7 +10,8 @@
     "Copyright-owner authorized MIT licensing of Core and collector in CyInsights",
     "Isolated collector build and removed implicit plugin header overwrite",
     "GPU final-image preservation requires explicit readbacks; no implicit copy on detailed capture completion",
-    "Optional internal CyInsights Windows collector: isolated IPC/exports, product metadata and no upstream overlay or app launch"
+    "Optional internal CyInsights Windows collector: isolated IPC/exports, product metadata and no upstream overlay or app launch",
+    "JSON parser refuses documents nested deeper than 256 containers instead of overflowing the stack"
   ],
   "sha256": {
     "CMakeLists.txt": "217f854588e776308f33e7c36ecfa16f1be429fdeff94707c3b216feddaddd11",
@@ -49,7 +50,7 @@
     "CyGPUInspectorCore/Source/ControlPipe.cpp": "5448826a95c4b457bba2c39be4814333eaf5dff8640172a7f464fb5cdd26fd7e",
     "CyGPUInspectorCore/Source/Format.cpp": "8f20930f893dab77604da7ced78b9a487fe71dc2ad811e47a653390bf78f5115",
     "CyGPUInspectorCore/Source/FormatNames.inc": "71fbb4c2b0b15923ae0dce3607f6f3824ea4686056404fe550a55d03d836e828",
-    "CyGPUInspectorCore/Source/Json.cpp": "090f71e0231fe653d282ad7b788e81b0bb0d172af4fa35f94f2d5e02c83a0aaa",
+    "CyGPUInspectorCore/Source/Json.cpp": "7e41847cccf83bd2cdffe1aae40d828047b27a9bc37b773cb401d0be4f15c93d",
     "CyGPUInspectorCore/Source/Localization.cpp": "a28863a5bd202fb10323df498136542d3c2306d0ed33cbb3575c07cd33ffd0cd",
     "CyGPUInspectorCore/Source/ModPackage.cpp": "9bcc9a83e2b204973f59f73f5c232e12179ae2b76af49be1edaddfdef3e31d8f",
     "CyGPUInspectorCore/Source/Protocol.cpp": "1df4832d4371e4e763fe40532c53426f9a81e1076fc10242873ad373bc9770a2",

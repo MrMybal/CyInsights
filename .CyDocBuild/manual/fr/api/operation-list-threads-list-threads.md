@@ -9,7 +9,7 @@ next: operation-list-functions-list-functions
 order: 102
 kind: api
 symbol: list_threads
-sourceRevision: 108e36e44471
+sourceRevision: 2d9b8605223f
 ---
 
 Lister par pages les identités natives des threads et les pistes GPU.

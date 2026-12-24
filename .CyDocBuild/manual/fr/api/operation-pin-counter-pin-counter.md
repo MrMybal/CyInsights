@@ -9,7 +9,7 @@ next:
 order: 104
 kind: api
 symbol: pin_counter
-sourceRevision: 108e36e44471
+sourceRevision: 2d9b8605223f
 ---
 
 Afficher ou masquer la courbe d’un compteur dans la timeline native partagée.

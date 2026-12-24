@@ -2,6 +2,7 @@
 #include "MetaQuestCapture.hpp"
 #include "../Tools/NativeTiming/MetaGpuPerfetto.hpp"
 #include <Windows.h>
+#include <algorithm>
 #include <chrono>
 #include <cctype>
 #include <fstream>
@@ -22,7 +23,15 @@ fs::path MetaQuestCapture::FindAdb(const fs::path& explicit_path){
     wchar_t path[32768]{};GetModuleFileNameW(nullptr,path,32768);auto bundled=fs::path(path).parent_path()/"Tools/adb/adb.exe";
     if(fs::is_regular_file(bundled))return bundled;
     for(const wchar_t* env:{L"ANDROID_SDK_ROOT",L"ANDROID_HOME",L"LOCALAPPDATA"}){auto n=GetEnvironmentVariableW(env,path,32768);if(!n||n>=32768)continue;auto root=fs::path(path);if(std::wstring(env)==L"LOCALAPPDATA")root/=L"Android/Sdk";auto adb=root/L"platform-tools/adb.exe";if(fs::is_regular_file(adb))return adb;}
-    if(SearchPathW(nullptr,L"adb.exe",nullptr,32768,path,nullptr)&&fs::is_regular_file(path))return path;return {};
+    // Only absolute PATH entries: SearchPath also looks in the current directory,
+    // which may be the folder of a downloaded capture.
+    std::vector<wchar_t> value(32768);const auto length=GetEnvironmentVariableW(L"PATH",value.data(),static_cast<DWORD>(value.size()));
+    std::wistringstream entries(std::wstring(value.data(),length<value.size()?length:0));std::wstring entry;std::error_code error;
+    while(std::getline(entries,entry,L';')){
+        entry.erase(std::remove(entry.begin(),entry.end(),L'"'),entry.end());
+        const auto adb=fs::path(entry)/L"adb.exe";if(adb.is_absolute()&&fs::is_regular_file(adb,error))return adb;
+    }
+    return {};
 }
 std::string MetaQuestCapture::Call(const std::vector<std::wstring>& args,unsigned timeout,bool cleanup,const fs::path& binary_output){
     Check(!adb_.empty(),"ADB unavailable: select adb.exe or install Android SDK platform-tools");

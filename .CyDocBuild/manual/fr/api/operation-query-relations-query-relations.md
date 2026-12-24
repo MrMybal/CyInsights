@@ -9,7 +9,7 @@ next:
 order: 113
 kind: api
 symbol: query_relations
-sourceRevision: 108e36e44471
+sourceRevision: 2d9b8605223f
 ---
 
 Lire les appelants ou appelés directs selon la profondeur et l’imbrication enregistrées, dans l’intervalle demandé. Les imbrications ambiguës sont refusées.

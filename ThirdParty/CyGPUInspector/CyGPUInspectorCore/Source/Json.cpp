@@ -62,6 +62,10 @@ namespace cygi
 			out += buffer;
 		}
 
+		// Containers are parsed recursively. Captures nest a handful of levels; a deeper
+		// document is refused instead of exhausting the thread's stack.
+		constexpr int kMaximumDepth = 256;
+
 		class Parser
 		{
 		public:
@@ -75,8 +79,16 @@ namespace cygi
 
 				switch (m_text[m_cursor])
 				{
-				case '{': return ParseObject(out);
-				case '[': return ParseArray(out);
+				case '{':
+				case '[':
+				{
+					if (m_depth >= kMaximumDepth)
+						return Fail("nesting exceeds the supported depth");
+					++m_depth;
+					const bool parsed = m_text[m_cursor] == '{' ? ParseObject(out) : ParseArray(out);
+					--m_depth;
+					return parsed;
+				}
 				case '"':
 				{
 					std::string value;
@@ -301,6 +313,7 @@ namespace cygi
 
 			const std::string &m_text;
 			size_t m_cursor = 0;
+			int m_depth = 0;
 			std::string m_error;
 		};
 	}

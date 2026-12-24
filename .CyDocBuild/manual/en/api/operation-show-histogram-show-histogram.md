@@ -9,7 +9,7 @@ next: operation-publish-finding-publish-finding
 order: 107
 kind: api
 symbol: show_histogram
-revision: 108e36e44471
+revision: 2d9b8605223f
 ---
 
 Open a function histogram alongside Timing, following the selected interval.

@@ -60,6 +60,13 @@ QuestTileReplay::~QuestTileReplay() {
     if (image_)
         image_->Release();
 }
+void QuestTileReplay::DeviceLost() {
+    if (!image_)
+        return;
+    image_->Release();
+    image_ = nullptr;
+    Select(selected_);
+}
 void QuestTileReplay::Clear() {
     if (pending_.valid()) {
         pending_.wait();

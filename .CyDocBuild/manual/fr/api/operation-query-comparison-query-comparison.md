@@ -9,7 +9,7 @@ next: operation-query-frames-query-frames
 order: 110
 kind: api
 symbol: query_comparison
-sourceRevision: 108e36e44471
+sourceRevision: 2d9b8605223f
 ---
 
 Classer les écarts B moins A à partir des totaux natifs de toute la population. La correspondance utilise le nom et le domaine, jamais une identité ou une horloge supposée commune. Chaque intervalle utilise ses propres secondes.

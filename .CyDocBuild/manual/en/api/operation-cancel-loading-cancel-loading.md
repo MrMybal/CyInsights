@@ -9,7 +9,7 @@ next: operation-get-analysis-guide-get-analysis-guide
 order: 105
 kind: api
 symbol: cancel_loading
-revision: 108e36e44471
+revision: 2d9b8605223f
 ---
 
 Cancel a provider load, preserving the original capture. Does not stop recording or undo UI actions; poll get_state.

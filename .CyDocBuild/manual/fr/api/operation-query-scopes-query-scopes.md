@@ -9,7 +9,7 @@ next: operation-query-relations-query-relations
 order: 112
 kind: api
 symbol: query_scopes
-sourceRevision: 108e36e44471
+sourceRevision: 2d9b8605223f
 ---
 
 Lire des scopes natifs individuels par pages bornées. La sélection utilise les débuts compris dans l’intervalle ; les fins inconnues valent null.

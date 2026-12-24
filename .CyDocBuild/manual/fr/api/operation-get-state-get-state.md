@@ -9,7 +9,7 @@ next: operation-open-trace-open-trace
 order: 100
 kind: api
 symbol: get_state
-sourceRevision: 108e36e44471
+sourceRevision: 2d9b8605223f
 ---
 
 Lire un état synthétique : génération de la trace, disponibilité des sources, sélection courante et état de la capture distante.

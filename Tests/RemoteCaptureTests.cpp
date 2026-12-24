@@ -4,8 +4,10 @@
 #include <ws2tcpip.h>
 #include <chrono>
 #include <fstream>
+#include <future>
 #include <iostream>
 #include <thread>
+#include <vector>
 
 using namespace cyinsights;
 using namespace std::chrono_literals;
@@ -15,13 +17,14 @@ cygi::Json Manifest() {
     cygi::Json::Parse(R"({"format":"cycapture","version":1,"session_id":"mock-session","metadata":{"platform":"Android"},"sources":[{"id":"unreal.trace","status":"measured","path":"unreal.utrace"},{"id":"unreal.sync","status":"measured","path":"unreal.utrace"},{"id":"meta.openxr.metrics","status":"measured","path":"unreal.utrace"}]})",j);
     return j;
 }
-enum class Mode { good, old_gpu_stage, old_options, legacy, bad_header, reset, wrong_session, missing_payload, bad_response, auto_stop, busy, oversized_response };
+enum class Mode { good, old_gpu_stage, old_options, legacy, bad_header, reset, wrong_session, missing_payload, bad_response, auto_stop, busy, oversized_response, stall, silent, slow_drain, unconfirmed };
 struct Game {
     SOCKET listener=INVALID_SOCKET;
     uint16_t port=0;
     std::thread control;
     Mode mode;
     std::atomic<bool> finish{false};
+    std::atomic<bool> stalled{false};
     std::atomic<bool> got_options{false},got_gpu{false},gpu_owned{false};
     cygi::Json applied;
     std::string payload;
@@ -53,6 +56,12 @@ struct Game {
             while((e=pending.find('\n'))!=std::string::npos) {
                 cygi::Json q;cygi::Json::Parse(pending.substr(0,e),q);pending.erase(0,e+1);
                 auto cmd=q["command"].AsString();
+                if(cmd=="status"&&recording&&(mode==Mode::silent||(mode==Mode::stall&&!stalled.exchange(true)))) {
+                    // The game thread is blocked; only the trace writer still runs.
+                    const auto resume=std::chrono::steady_clock::now()+(mode==Mode::stall?6s:60s);
+                    while(!finish.load()&&std::chrono::steady_clock::now()<resume)std::this_thread::sleep_for(10ms);
+                    if(finish.load())break;
+                }
                 if(cmd=="start") {
                     got_options=q.Has("capture_options");applied=q["capture_options"];
                     recording=true;start=std::chrono::steady_clock::now();
@@ -67,9 +76,12 @@ struct Game {
                             if(mode==Mode::reset) {
                                 linger reset{1,0};setsockopt(stream,SOL_SOCKET,SO_LINGER,reinterpret_cast<char*>(&reset),sizeof(reset));
                             } else {
-                                while(!finish.load()&&!stop.load())std::this_thread::sleep_for(10ms);
+                                while(!finish.load()&&!stop.load()&&mode!=Mode::unconfirmed)std::this_thread::sleep_for(10ms);
                                 std::this_thread::sleep_for(150ms);
-                                send(stream,payload.data()+65008,static_cast<int>(payload.size()-65008),0);
+                                // A slow link may take far longer than the old absolute limit to empty.
+                                if(mode==Mode::slow_drain)for(int i=0;i<13&&!finish.load();++i){send(stream,payload.data()+65008+i,1,0);std::this_thread::sleep_for(1s);}
+                                if(mode==Mode::slow_drain)send(stream,payload.data()+65021,static_cast<int>(payload.size()-65021),0);
+                                else send(stream,payload.data()+65008,static_cast<int>(payload.size()-65008),0);
                                 shutdown(stream,SD_SEND);
                             }
                         }closesocket(stream);
@@ -114,6 +126,45 @@ int main(int argc,char** argv) {
     auto test=[&](bool ok,const char* name){++checks;if(!ok){++failed;std::cerr<<"FAIL: "<<name<<"\n";}};
     auto dir=fs::temp_directory_path()/("CyRemoteTests_"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     std::string error;
+    // Long waits are checked together, beside the other scenarios.
+    using Results=std::vector<std::pair<bool,const char*>>;std::vector<std::future<Results>> slow;
+    const auto begin=[&dir](Game& game,RemoteCapture& capture,double limit=120) {
+        RemoteOptions o;o.meta_gpu.enabled=false;o.ipv4="127.0.0.1";o.control_port=game.port;o.output_directory=dir;o.unresponsive_limit=limit;
+        capture.Start(o);const auto until=std::chrono::steady_clock::now()+3s;
+        while(capture.Snapshot().state==RemoteState::starting&&std::chrono::steady_clock::now()<until)std::this_thread::sleep_for(20ms);
+    };
+    const auto message=[](RemoteCapture& capture,const char* expected,double seconds) {
+        const auto until=std::chrono::steady_clock::now()+std::chrono::milliseconds(int(seconds*1000));
+        while(capture.Snapshot().Busy()&&std::chrono::steady_clock::now()<until){if(capture.Snapshot().message.find(expected)!=std::string::npos)return true;std::this_thread::sleep_for(20ms);}
+        return false;
+    };
+    slow.push_back(std::async(std::launch::async,[&]{
+        Results r;Game game(Mode::stall);RemoteCapture capture;begin(game,capture);
+        r.push_back({message(capture,"not responding",8),"A stalled game is reported"});
+        r.push_back({capture.Snapshot().state==RemoteState::recording,"A stalled game keeps its recording"});
+        r.push_back({message(capture,"streaming",10),"The recording resumes with the game"});
+        capture.Stop();auto result=Wait(capture);Capture archived;std::string why;
+        r.push_back({result.state==RemoteState::complete&&Inspect(result.archive,archived,why),"A capture survives a game stall longer than one reply timeout"});return r;
+    }));
+    slow.push_back(std::async(std::launch::async,[&]{
+        Results r;Game game(Mode::stall);RemoteCapture capture;begin(game,capture);message(capture,"not responding",8);
+        capture.Stop();r.push_back({message(capture,"finish the capture",2),"Stopping a stalled game waits for it visibly"});
+        r.push_back({Wait(capture).state==RemoteState::complete,"A stop requested during a stall still packages the capture"});return r;
+    }));
+    slow.push_back(std::async(std::launch::async,[&]{
+        Results r;Game game(Mode::silent);RemoteCapture capture;begin(game,capture,5);auto result=Wait(capture,15);
+        r.push_back({result.state==RemoteState::failed&&result.message.find("stopped responding")!=std::string::npos&&fs::exists(result.partial_trace),"Permanent silence ends the reception and retains the partial trace"});return r;
+    }));
+    slow.push_back(std::async(std::launch::async,[&]{
+        Results r;Game game(Mode::slow_drain);RemoteCapture capture;begin(game,capture);capture.Stop();auto result=Wait(capture,25);Capture archived;std::string why;
+        auto extracted=dir/"extracted-slow";const bool good=result.state==RemoteState::complete&&Inspect(result.archive,archived,why)&&Extract(archived,extracted,why);
+        std::ifstream input(extracted/"unreal.utrace",std::ios::binary);std::string bytes((std::istreambuf_iterator<char>(input)),{});
+        r.push_back({good&&bytes==game.payload,"A final transfer longer than ten seconds is received completely"});return r;
+    }));
+    slow.push_back(std::async(std::launch::async,[&]{
+        Results r;Game game(Mode::unconfirmed);RemoteCapture capture;begin(game,capture);auto result=Wait(capture,15);
+        r.push_back({result.state==RemoteState::failed&&result.message.find("without a confirmed")!=std::string::npos,"A trace closed by a still recording game is not published"});return r;
+    }));
     {
         CaptureOptions basic;
         test(basic.cpu&&basic.gpu&&basic.frame_stats&&basic.object_counts&&basic.quest_metrics,"basic profile keeps useful low-volume observations");
@@ -222,6 +273,7 @@ int main(int argc,char** argv) {
         Game game(Mode::legacy);RemoteCapture capture;RemoteOptions o;o.meta_gpu.enabled=false;o.ipv4="127.0.0.1";o.control_port=game.port;o.output_directory=dir;o.override_capture_options=true;
         capture.Start(o);test(Wait(capture).state==RemoteState::failed&&!game.got_options,"explicit overrides refused for an older plugin");
     }
+    for(auto& scenario:slow)for(const auto& [ok,name]:scenario.get())test(ok,name);
     std::error_code ec;fs::remove_all(dir,ec);WSACleanup();
     std::cout<<checks<<" checks, "<<failed<<" failures\n";return failed?1:0;
 }

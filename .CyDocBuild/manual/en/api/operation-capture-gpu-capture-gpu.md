@@ -9,7 +9,7 @@ next: operation-capture-status-capture-status
 order: 102
 kind: api
 symbol: capture_gpu
-revision: 108e36e44471
+revision: 2d9b8605223f
 ---
 
 Request a bounded GPU snapshot during this app-owned remote recording. Requires a connected Windows collector recorder. No GPU payload transfer to the PC archive is implemented; poll capture_status for acceptance/refusal.

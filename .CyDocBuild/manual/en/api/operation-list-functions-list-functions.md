@@ -9,7 +9,7 @@ next: operation-hotspots-hotspots
 order: 103
 kind: api
 symbol: list_functions
-revision: 108e36e44471
+revision: 2d9b8605223f
 ---
 
 Paged native timer identities; frame identities excluded.

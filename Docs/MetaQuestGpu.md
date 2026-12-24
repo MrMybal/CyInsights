@@ -288,8 +288,9 @@ correlation retains its approximate-alignment label.
 ## SDK/MCP
 
 `capture_start` accepts the same `meta_gpu` options as the desktop window:
-`enabled`, `restart_game`, `adb_path`, `device`, `package`. `capture_status`
-includes `metaGpuMessage` and the eventual archive path. Capture permission is
+`enabled`, `restart_game`, `device`, `package`. The ADB executable is never an
+operation parameter: it is the one selected in the desktop window, or the one
+detected automatically. `capture_status` includes `metaGpuMessage` and the eventual archive path. Capture permission is
 required; cancelling an SDK job does not stop an already accepted recording.
 Use `capture_stop` explicitly.
 

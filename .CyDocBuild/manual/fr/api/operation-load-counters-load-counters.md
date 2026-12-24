@@ -9,7 +9,7 @@ next: operation-query-counters-query-counters
 order: 101
 kind: api
 symbol: load_counters
-sourceRevision: 108e36e44471
+sourceRevision: 2d9b8605223f
 ---
 
 Charger les échantillons des compteurs en arrière-plan. frameOnly lit les instantanés du plugin par frame sans export externe des compteurs. Suivre get_state.counters.

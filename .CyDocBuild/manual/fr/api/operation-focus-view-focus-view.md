@@ -9,7 +9,7 @@ next: operation-cancel-loading-cancel-loading
 order: 104
 kind: api
 symbol: focus_view
-sourceRevision: 108e36e44471
+sourceRevision: 2d9b8605223f
 ---
 
 Afficher une vue d’analyse native existante sans démarrer de capture.

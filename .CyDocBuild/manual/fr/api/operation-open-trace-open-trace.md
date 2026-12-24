@@ -9,7 +9,7 @@ next: operation-get-capabilities-get-capabilities
 order: 101
 kind: api
 symbol: open_trace
-sourceRevision: 108e36e44471
+sourceRevision: 2d9b8605223f
 ---
 
 Ouvrir en lecture seule un document existant par son chemin absolu. Le résultat confirme l’acceptation, pas la fin de l’analyse ; consulter get_state. La trace n’est pas dupliquée.
