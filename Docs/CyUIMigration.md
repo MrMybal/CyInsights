@@ -1,13 +1,13 @@
 # Modular CyUI integration
 
 CyInsights vendors an unmodified selection of [CyUI](https://github.com/MrMybal/CyUI)
-1.2.0 at revision `ff023e646c6a3038b3dfbfd53f6d2b4a2f5955e3`.
-The upstream HEAD was checked on 2 November 2026. No external checkout or
+1.3.0 at revision `5a6254d8a162e560662e85d24043883ef0c1f895`.
+The upstream HEAD was checked on 24 December 2026. No external checkout or
 download is needed for the native CyUI build. CyDoc generation has separate
 Node/npm build requirements. See the vendored
 [integration guide](../ThirdParty/CyUI/docs/AI_GUIDE.md),
 [module contract](../ThirdParty/CyUI/docs/MODULES.md) and
-[snapshot manifest](../ThirdParty/CyUI/SNAPSHOT.md).
+[snapshot manifest](../ThirdParty/CyUI/snapshot.json).
 
 ## Production modules
 
@@ -78,7 +78,8 @@ trace, calculate GPU attribution, perform capture operations or own history.
   a recorded command or dependency. Missing lifecycle endpoints stay unavailable.
 - Image textures remain owned and released by the existing renderer. Heatmap
   tiles use the exact same Images transform for drawing and picking. Scroll to
-  zoom, middle-drag to pan, double-click to fit. State is owned per document/view.
+  zoom, left- or middle-drag to pan, double-click to fit; a click selects a tile
+  on release. State is owned per document/view.
 - UI colors use the shared palette; category/heatmap fills describe source data.
   New controls use CyUI/style metrics. Appearance offers English by default and
   the shared French locale, with stable translated IDs. Existing application
@@ -126,7 +127,9 @@ python Tools/prepare_dependencies.py
 ```
 
 The sync tool reads the reviewed pinned Git objects; no paths from that checkout
-are saved in application sources. `source-sha256.json` covers all imported files.
+are saved in application sources. To upgrade, set `REVISION` in the tool first; it
+replaces only files owned by the previous manifest and lists documents that still
+name another revision. `source-sha256.json` covers all imported files.
 The MIT license and distribution notice are retained unchanged.
 
 For runtime inspection, the existing navigation/interaction/range/multi-document
@@ -138,6 +141,16 @@ visual verification; normal execution follows the OS DPI.
 Windows x64 and Android ARM64 are the build validation targets. The existing
 desktop host is Win32/DX11; this migration does not claim a Linux/macOS desktop
 port. Shared modules/adapters retain their portable C++ APIs.
+
+## CyUI 1.3.0 update on 24 December 2026
+
+- Fresh Windows x64 Release builds with CyUI 1.2.0 and 1.3.0, each followed by
+  **34/34 CTest suites**; 1.3.0 adds no new kind of compiler warning.
+- Seven views (session, timing, French palette, DPI 2, AI, multi-document and
+  document lifecycle) are pixel-identical between both versions. The navigation
+  and interaction smokes give the same results with both versions on a synthetic
+  `.cytrace`; that small trace does not satisfy all of their conditions.
+- The Quest APK was **not** rebuilt or tested with 1.3.0.
 
 ## Validation on 2–3 November 2026
 

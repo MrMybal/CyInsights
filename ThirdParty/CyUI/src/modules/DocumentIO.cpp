@@ -7,9 +7,10 @@
 #if defined(_MSC_VER)
 #pragma warning(pop)
 #endif
+#include <algorithm>
 #include <cctype>
+#include <cstdlib>
 #include <cstring>
-#include <regex>
 #include <stdexcept>
 namespace cyui {
 namespace detail {
@@ -91,12 +92,24 @@ void checkSize(std::size_t value, std::size_t max) {
         throw std::length_error("Document resource budget exceeded");
 }
 std::string attr(const std::string &tag, const std::string &key) {
-    const std::regex expression("(?:^|\\s)" + key + R"attr(\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))attr",
-                                std::regex::icase);
-    std::smatch m;
-    if (!std::regex_search(tag, m, expression))
-        return {};
-    return m[1].matched ? m[1].str() : m[2].matched ? m[2].str() : m[3].str();
+    const char *blanks = " \t\r\n\f";
+    const auto skip = [&](std::size_t from) {
+        return std::min(tag.find_first_not_of(blanks, from), tag.size());
+    };
+    for (auto at = std::min(tag.find_first_of(blanks), tag.size()); (at = skip(at)) < tag.size();) {
+        const auto end = std::min(tag.find_first_of(" \t\r\n\f=", at + 1), tag.size());
+        const auto name = lower(tag.substr(at, end - at));
+        at = skip(end);
+        if (at == tag.size() || tag[at] != '=')
+            continue;
+        at = skip(at + 1);
+        const char quote = at < tag.size() && (tag[at] == '"' || tag[at] == '\'') ? tag[at++] : '\0';
+        const auto close = std::min(quote ? tag.find(quote, at) : tag.find_first_of(blanks, at), tag.size());
+        if (name == key)
+            return tag.substr(at, close - at);
+        at = std::min(close + (quote != 0), tag.size());
+    }
+    return {};
 }
 } // namespace
 bool documentAssetPath(const std::string &path) {
@@ -431,15 +444,98 @@ std::string markdownFromHtml(const std::string &html,
                              const std::function<std::string(const std::string &)> &importImage) {
     checkSize(html.size(), 32 * 1024 * 1024);
     std::string out;
-    std::vector<std::string> links;
-    int list = 0;
-    bool pre = false;
+    // Everything up to here on the current line is a marker ("- ", "> ", "# "), not text.
+    std::size_t start = 0;
+    struct Style {
+        std::string name, open, close;
+    };
+    std::vector<Style> styles;
+    std::size_t opened = 0; // styles whose opening is written: it waits for text to touch
+    struct List {
+        unsigned number = 0; // of the next item; zero: bullets
+        bool item = false;
+        std::size_t outside = 0, inside = 0; // margins around the list, and in front of its markers
+    };
+    std::vector<List> lists;
+    std::vector<std::string> margin; // of the lines inside quotes and list items
+    bool gap = false, pre = false, code = false, heading = false;
+    int breaks = 0;
+    std::string verbatim, skip;
     bool tableHeader = false, tableCell = false;
     std::size_t tableColumns = 0;
-    std::string skip;
-    auto newline = [&] {
+    const auto margins = [&] {
+        std::string text;
+        for (const auto &part : margin)
+            text += part;
+        return text;
+    };
+    const auto closeStyles = [&](std::size_t from) {
+        while (opened > from)
+            out += styles[--opened].close;
+    };
+    const auto endLine = [&] {
+        closeStyles(0);
+        gap = false;
+        breaks = 0;
         if (!out.empty() && out.back() != '\n')
             out += '\n';
+        start = out.size();
+    };
+    // A block inside an item or a quote starts on the line of its marker.
+    const auto newline = [&] {
+        if (out.size() != start)
+            endLine();
+    };
+    const auto marker = [&](const std::string &text) {
+        if (out.empty() || out.back() == '\n')
+            out += margins();
+        out += text;
+        start = out.size();
+    };
+    // Before any text: the blanks, line breaks and styles that were waiting for it.
+    const auto flush = [&] {
+        if (breaks && out.size() != start) {
+            if (breaks > 1)
+                closeStyles(0);
+            out += breaks > 1 ? "\n\n" : "\n";
+            start = out.size();
+        }
+        if (out.empty() || out.back() == '\n')
+            marker("");
+        else if (gap && out.size() != start)
+            out += ' ';
+        gap = false;
+        breaks = 0;
+        for (; opened < styles.size(); ++opened)
+            out += styles[opened].open;
+    };
+    const auto endCode = [&](bool block) {
+        std::size_t ticks = 0, longest = 0;
+        for (const char c : verbatim)
+            longest = std::max(longest, ticks = c == '`' ? ticks + 1 : 0);
+        const std::string fence(std::max<std::size_t>(block ? 3 : 1, longest + 1), '`');
+        if (block) {
+            newline();
+            marker(fence + "\n");
+            for (std::size_t at = verbatim.compare(0, 1, "\n") == 0; at < verbatim.size();) {
+                const auto end = std::min(verbatim.find('\n', at), verbatim.size());
+                out += margins() + verbatim.substr(at, end - at) + "\n";
+                at = end + 1;
+            }
+            out += margins() + fence + "\n";
+            start = out.size();
+        } else if (verbatim.find_first_not_of(' ') != std::string::npos) {
+            flush();
+            const char *pad = verbatim.front() == '`' || verbatim.back() == '`' ? " " : "";
+            out += fence + pad;
+            for (const char c : verbatim)
+                if (c == '|' && tableCell)
+                    out += "\\|";
+                else
+                    out += c == '\n' ? ' ' : c;
+            out += pad + fence;
+        }
+        verbatim.clear();
     };
     for (std::size_t at = 0; at < html.size();) {
         if (html[at] != '<') {
@@ -448,17 +544,30 @@ std::string markdownFromHtml(const std::string &html,
                 const auto raw = html.substr(at, end == std::string::npos ? end : end - at);
                 std::string text;
                 for (std::size_t offset = 0; offset < raw.size();) {
-                    const auto semi = raw[offset] == '&' ? raw.find(';', offset) : std::string::npos;
-                    if (semi != std::string::npos && semi - offset < 50) {
-                        text += detail::decodeDocumentEntity(raw.substr(offset, semi - offset + 1));
-                        offset = semi + 1;
+                    const auto length =
+                        raw[offset] == '&' ? raw.substr(offset, 50).find(';') : std::string::npos;
+                    if (length != std::string::npos) {
+                        text += detail::decodeDocumentEntity(raw.substr(offset, length + 1));
+                        offset += length + 1;
                     } else
                         text += raw[offset++];
                 }
-                for (char c : text) {
-                    if (!pre && std::strchr("\\`*_{}[]<>#~|", c))
-                        out += '\\';
-                    out += tableCell && (c == '\r' || c == '\n') ? ' ' : c;
+                for (const char c : text) {
+                    const bool space = c && std::strchr(" \t\r\n\f", c);
+                    if (pre) {
+                        if (c != '\r')
+                            verbatim += c;
+                    } else if (code) {
+                        if (!space || verbatim.empty() || verbatim.back() != ' ')
+                            verbatim += space ? ' ' : c;
+                    } else if (space)
+                        gap = true;
+                    else {
+                        flush();
+                        if (c && std::strchr("\\`*_{}[]<>#~|", c))
+                            out += '\\';
+                        out += c;
+                    }
                 }
             }
             at = end == std::string::npos ? html.size() : end;
@@ -486,8 +595,8 @@ std::string markdownFromHtml(const std::string &html,
         const auto tag = html.substr(at + 1, end - at - 1);
         at = end + 1;
         const bool close = !tag.empty() && tag[0] == '/';
-        auto name = lower(tag.substr(close ? 1 : 0));
-        name = name.substr(0, name.find_first_of(" \t\r\n/"));
+        const auto from = std::size_t(close);
+        const auto name = lower(tag.substr(from, tag.find_first_of(" \t\r\n/", from) - from));
         if (!skip.empty()) {
             if (close && name == skip)
                 skip.clear();
@@ -498,91 +607,171 @@ std::string markdownFromHtml(const std::string &html,
                 skip = name;
             continue;
         }
-        if (name == "br")
-            out += '\n';
-        else if (name == "p" || name == "div" || name == "section") {
-            if (tableCell)
-                out += ' ';
-            else {
-                newline();
-                if (close)
-                    out += '\n';
+        if (pre || code) {
+            // Code has no markup of its own.
+            if (name == "br")
+                verbatim += pre ? '\n' : ' ';
+            if (!close || name != (pre ? "pre" : "code"))
+                continue;
+            endCode(pre && !tableCell && !heading);
+            pre = code = false;
+            continue;
+        }
+        const auto style = [&](const std::string &open, const std::string &ending) {
+            if (!close) {
+                // Neither delimiters nor links work inside themselves.
+                const bool again = std::any_of(styles.begin(), styles.end(),
+                                               [&](const Style &known) { return known.open == open; });
+                if (styles.size() < 64)
+                    styles.push_back({name, again ? "" : open, again ? "" : ending});
+                return;
             }
-        } else if (name.size() == 2 && name[0] == 'h' && name[1] >= '1' && name[1] <= '6') {
-            newline();
-            if (!close)
-                out += std::string(std::size_t(name[1] - '0'), '#') + " ";
+            const auto found = std::find_if(styles.rbegin(), styles.rend(),
+                                            [&](const Style &known) { return known.name == name; });
+            if (found == styles.rend())
+                return;
+            const auto index = std::size_t(styles.rend() - found) - 1;
+            closeStyles(index);
+            styles.erase(styles.begin() + std::ptrdiff_t(index));
+        };
+        const bool paragraph = name == "p" || name == "div" || name == "section",
+                   title = name.size() == 2 && name[0] == 'h' && name[1] >= '1' && name[1] <= '6',
+                   items = name == "ul" || name == "ol" || name == "li";
+        if (tableCell && (paragraph || title || items || name == "br" || name == "blockquote"))
+            gap = true; // a cell is one line
+        else if (name == "br") {
+            if (heading)
+                gap = true;
             else
-                out += '\n';
-        } else if (name == "strong" || name == "b")
-            out += "**";
-        else if (name == "em" || name == "i")
-            out += '*';
-        else if (name == "s" || name == "del" || name == "strike")
-            out += "~~";
-        else if (name == "u" || name == "mark" || name == "kbd")
-            out += "<" + std::string(close ? "/" : "") + name + ">";
-        else if (name == "pre") {
+                ++breaks;
+        } else if (paragraph) {
             newline();
-            out += "```\n";
+            if (close && out.size() && (out.size() < 2 || out[out.size() - 2] != '\n')) {
+                out += '\n';
+                start = out.size();
+            }
+        } else if (title) {
+            newline();
+            heading = !close;
+            if (heading)
+                marker(std::string(std::size_t(name[1] - '0'), '#') + " ");
+            else {
+                out += '\n';
+                start = out.size();
+            }
+        } else if (name == "strong" || name == "b") {
+            // Some editors wrap everything they copy in a <b> that is not bold.
+            const auto css = close ? std::string{} : lower(attr(tag, "style"));
+            const bool plain = css.find("font-weight:normal") != std::string::npos ||
+                               css.find("font-weight: normal") != std::string::npos;
+            style(plain ? "" : "**", plain ? "" : "**");
+        } else if (name == "em" || name == "i")
+            style("*", "*");
+        else if (name == "s" || name == "del" || name == "strike")
+            style("~~", "~~");
+        else if (name == "u" || name == "mark" || name == "kbd")
+            style("<" + name + ">", "</" + name + ">");
+        else if (name == "pre")
             pre = !close;
-        } else if (name == "code" && !pre)
-            out += '`';
+        else if (name == "code")
+            code = !close;
         else if (name == "blockquote") {
             newline();
-            if (!close)
-                out += "> ";
+            if (!close && margin.size() < 256)
+                margin.push_back("> ");
+            else if (close && !margin.empty() && margin.back() == "> ")
+                margin.pop_back();
         } else if (name == "ul" || name == "ol") {
             newline();
-            list += close ? -1 : 1;
-            list = std::clamp(list, 0, 128);
-        } else if (name == "li") {
-            newline();
-            if (!close)
-                out += std::string(std::size_t(std::max(0, list - 1)) * 2, ' ') + "- ";
-        } else if (name == "a") {
             if (!close) {
-                links.push_back(attr(tag, "href"));
-                out += '[';
-            } else if (!links.empty()) {
-                out += "](<" + links.back() + ">)";
-                links.pop_back();
+                if (lists.size() == 128)
+                    continue;
+                List list;
+                list.outside = margin.size();
+                if (name == "ol")
+                    list.number = unsigned(std::clamp(std::atoi(attr(tag, "start").c_str()), 1, 999999999));
+                if (!lists.empty() && !lists.back().item)
+                    margin.push_back("  "); // a list right inside another one
+                list.inside = margin.size();
+                lists.push_back(list);
+            } else if (!lists.empty()) {
+                margin.resize(std::min(margin.size(), lists.back().outside));
+                lists.pop_back();
+                if (lists.empty() && !out.empty()) {
+                    out += '\n';
+                    start = out.size();
+                }
             }
+        } else if (name == "li") {
+            if (lists.empty()) {
+                lists.emplace_back();
+                lists.back().outside = lists.back().inside = margin.size();
+            }
+            auto &list = lists.back();
+            margin.resize(std::min(margin.size(), list.inside));
+            list.item = !close;
+            if (close)
+                endLine();
+            else {
+                newline();
+                const auto bullet = list.number ? std::to_string(list.number++) + ". " : "- ";
+                marker(bullet);
+                margin.push_back(std::string(bullet.size(), ' '));
+            }
+        } else if (name == "a") {
+            auto target = close ? std::string{} : attr(tag, "href");
+            target.erase(
+                std::remove_if(target.begin(), target.end(),
+                               [](char c) { return c == '\r' || c == '\n' || c == '<' || c == '>'; }),
+                target.end());
+            style(target.empty() ? "" : "[", target.empty() ? "" : "](<" + target + ">)");
         } else if (name == "img" && !close) {
             auto source = attr(tag, "src");
             if (importImage)
                 source = importImage(source);
             else
                 source.clear();
-            if (!source.empty())
+            if (!source.empty()) {
+                flush();
                 out += "![" + attr(tag, "alt") + "](<" + source + ">)";
+            }
         } else if (name == "table") {
             newline();
             tableHeader = tableCell = false;
+            if (close && !out.empty()) {
+                out += '\n'; // the line below would be one more row
+                start = out.size();
+            }
         } else if (name == "tr") {
-            if (!close) {
-                newline();
+            newline();
+            if (!close)
                 tableColumns = 0;
-                out += '|';
-            } else {
+            else if (!tableHeader && tableColumns) {
+                marker("|");
+                for (std::size_t column = 0; column < tableColumns; ++column)
+                    out += " --- |";
                 newline();
-                if (!tableHeader && tableColumns) {
-                    out += '|';
-                    for (std::size_t column = 0; column < tableColumns; ++column)
-                        out += " --- |";
-                    out += '\n';
-                    tableHeader = true;
-                }
+                tableHeader = true;
             }
         } else if (name == "td" || name == "th") {
             tableCell = !close;
+            closeStyles(0);
+            gap = false;
             if (close)
                 out += " |";
-            else
-                ++tableColumns;
-        } else if (name == "input" && !close && lower(attr(tag, "type")) == "checkbox")
+            else if (!tableColumns++)
+                marker("|");
+        } else if (name == "input" && !close && lower(attr(tag, "type")) == "checkbox") {
+            flush();
+            const bool leading = out.size() == start;
             out += lower(tag).find("checked") != std::string::npos ? "[x] " : "[ ] ";
+            if (leading)
+                start = out.size();
+        }
     }
+    if (!verbatim.empty())
+        endCode(pre && !tableCell && !heading);
+    closeStyles(0);
     return out;
 }
 } // namespace cyui

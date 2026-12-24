@@ -200,9 +200,17 @@ PlotResult plot(const char *id, PlotState &s, ArrayView<PlotSeries> series, ImVe
             }
             const ImVec2 q{r.min.x + float(x) * room.x, r.max.y - float(y) * room.y};
             if (!std::isfinite(q.x) || !std::isfinite(q.y)) { previous = false; continue; }
-            if (line.style == PlotStyle::points)
-                d->AddCircleFilled(q, dp(2.5f), color);
-            else if (line.style == PlotStyle::bars) {
+            // Segments entirely on one side of the plot are clipped anyway: do not tessellate them.
+            // An area below the view still fills it.
+            const float edge = dp(3);
+            const bool above = q.y < r.min.y - edge, below = q.y > r.max.y + edge;
+            const bool apart = previous && ((x < 0 && previousFraction < 0) || (x > 1 && previousFraction > 1) ||
+                                            (line.style != PlotStyle::area && ((above && p.y < r.min.y - edge) ||
+                                                                               (below && p.y > r.max.y + edge))));
+            if (line.style == PlotStyle::points) {
+                if (!above && !below && q.x > r.min.x - edge && q.x < r.max.x + edge)
+                    d->AddCircleFilled(q, dp(2.5f), color);
+            } else if (line.style == PlotStyle::bars) {
                 const float w = std::max(dp(1), room.x / std::max<std::size_t>(1, line.points.count) * .8f);
                 const double baseFraction = s.y.fraction(line.baseline);
                 const float base = std::isfinite(baseFraction) ? r.max.y - float(std::clamp(baseFraction, 0., 1.)) * room.y : r.max.y;
@@ -218,7 +226,7 @@ PlotResult plot(const char *id, PlotState &s, ArrayView<PlotSeries> series, ImVe
                 const auto bottom = line.gradient ? alpha(fill, 0) : top;
                 d->AddRectFilledMultiColor({left, std::min(base, q.y)}, {right, std::max(base, q.y)},
                     q.y <= base ? top : bottom, q.y <= base ? top : bottom, q.y <= base ? bottom : top, q.y <= base ? bottom : top);
-            } else if (previous) {
+            } else if (previous && !apart) {
                 if (line.style == PlotStyle::step) {
                     d->AddLine(p, {q.x, p.y}, color, dp(1.5f));
                     d->AddLine({q.x, p.y}, q, color, dp(1.5f));
@@ -234,8 +242,8 @@ PlotResult plot(const char *id, PlotState &s, ArrayView<PlotSeries> series, ImVe
                     d->AddLine(p, q, last, dp(1.5f));
                 }
             }
-            const float distance = std::hypot(q.x - io.MousePos.x, q.y - io.MousePos.y);
-            if (f.hovered && distance < closest) {
+            if (const float distance = f.hovered ? std::hypot(q.x - io.MousePos.x, q.y - io.MousePos.y) : closest;
+                distance < closest) {
                 closest = distance;
                 result.series = line.id;
                 result.index = i;
@@ -251,16 +259,14 @@ PlotResult plot(const char *id, PlotState &s, ArrayView<PlotSeries> series, ImVe
                          alpha(palette().bg0, .85f));
         d->AddText(point, palette().textDim, text.c_str());
     };
-    auto number = [](double value) {
-        char text[48];
-        std::snprintf(text, sizeof(text), "%.4g", value);
-        return std::string(text);
+    auto number = [](double value, const Range &range) {
+        return detail::tickLabel(value, range, range.valid() ? range.span() / 4 : 0, 4);
     };
     if (o.axes)
         for (int tick = 0; tick <= 4; ++tick) {
             const double part = tick / 4.;
-            const auto xText = o.formatX ? o.formatX(s.x.value(part)) : number(s.x.value(part));
-            const auto yText = o.formatY ? o.formatY(s.y.value(part)) : number(s.y.value(part));
+            const auto xText = o.formatX ? o.formatX(s.x.value(part)) : number(s.x.value(part), s.x.range);
+            const auto yText = o.formatY ? o.formatY(s.y.value(part)) : number(s.y.value(part), s.y.range);
             const float textWidth = ImGui::CalcTextSize(xText.c_str()).x, fontHeight = ImGui::GetFontSize();
             axisLabel({std::clamp(r.min.x + room.x * float(part) - textWidth * .5f, r.min.x + dp(3),
                                   std::max(r.min.x + dp(3), r.max.x - textWidth - dp(3))),
@@ -292,9 +298,13 @@ PlotResult plot(const char *id, PlotState &s, ArrayView<PlotSeries> series, ImVe
     if (f.hovered && o.crosshair) {
         d->AddLine({io.MousePos.x, r.min.y}, {io.MousePos.x, r.max.y}, palette().textFaint, dp(1));
         d->AddLine({r.min.x, io.MousePos.y}, {r.max.x, io.MousePos.y}, palette().textFaint, dp(1));
-        ImGui::SetTooltip("%.6g, %.6g", result.mouse.x, result.mouse.y);
+        char x[48], y[48];
+        std::snprintf(x, sizeof(x), "%.6g", result.mouse.x);
+        std::snprintf(y, sizeof(y), "%.6g", result.mouse.y);
+        ImGui::SetTooltip("%s, %s", o.formatX ? o.formatX(result.mouse.x).c_str() : x,
+                          o.formatY ? o.formatY(result.mouse.y).c_str() : y);
     }
-    d->AddRect(r.min, r.max, palette().line, 0, 0, dp(1));
+    detail::strokeRect(d, r.min, r.max, palette().line, 0, dp(1));
     return result;
 }
 HeatmapResult heatmap(const char *id, ArrayView<float> values, int columns, int rows, Range range,

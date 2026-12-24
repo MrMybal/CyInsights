@@ -26,62 +26,112 @@ std::string dataCellText(const DataCell &v) {
         },
         v);
 }
+namespace {
+// Total order of cell values: by type, then value, NaN after every number. It never allocates: the
+// displayed order is verified against it on each frame.
+int compareCells(const PropertyValue &a, const PropertyValue &b);
+template <class T> int compareValues(const T &a, const T &b) {
+    if constexpr (std::is_floating_point_v<T>)
+        if (std::isnan(a) || std::isnan(b))
+            return int(std::isnan(a)) - int(std::isnan(b));
+    if constexpr (std::is_same_v<T, std::string>)
+        return a.compare(b);
+    else if constexpr (std::is_same_v<T, PropertyValue>)
+        return compareCells(a, b);
+    else
+        return a < b ? -1 : b < a ? 1 : 0;
+}
+template <class V, class F> int compareLists(const V &a, const V &b, F &&compare) {
+    auto x = a.begin();
+    auto y = b.begin();
+    for (; x != a.end() && y != b.end(); ++x, ++y)
+        if (const int order = compare(*x, *y))
+            return order;
+    return int(x != a.end()) - int(y != b.end());
+}
+int compareCells(const PropertyValue &a, const PropertyValue &b) {
+    if (a.index() != b.index())
+        return a.index() < b.index() ? -1 : 1;
+    const auto values = [](const auto &x, const auto &y) { return compareValues(x, y); };
+    const auto either = [](int first, int second) { return first ? first : second; };
+    return std::visit(
+        [&](const auto &x) -> int {
+            using T = std::decay_t<decltype(x)>;
+            const auto &y = std::get<T>(b);
+            if constexpr (std::is_same_v<T, PropertyVector> || std::is_same_v<T, PropertyArray> ||
+                          std::is_same_v<T, PropertySet>)
+                return compareLists(x.values, y.values, values);
+            else if constexpr (std::is_same_v<T, PropertyColor>)
+                return compareLists(x.rgba, y.rgba, values);
+            else if constexpr (std::is_same_v<T, PropertyEnum>)
+                return compareValues(x.value, y.value);
+            else if constexpr (std::is_same_v<T, PropertyAsset>)
+                return either(x.type.compare(y.type), x.path.compare(y.path));
+            else if constexpr (std::is_same_v<T, PropertyCustom>)
+                return either(x.type.compare(y.type), x.json.compare(y.json));
+            else if constexpr (std::is_same_v<T, PropertyObject>)
+                return either(x.type.compare(y.type),
+                              compareLists(x.fields, y.fields, [&](const auto &m, const auto &n) {
+                                  return either(m.first.compare(n.first), compareCells(m.second, n.second));
+                              }));
+            else if constexpr (std::is_same_v<T, PropertyMap>)
+                return compareLists(x.entries, y.entries, [&](const auto &m, const auto &n) {
+                    return either(compareCells(m.key, n.key), compareCells(m.value, n.value));
+                });
+            else if constexpr (std::is_same_v<T, PropertyOptional>)
+                return x.value && y.value ? compareCells(*x.value, *y.value)
+                                          : int(!!x.value) - int(!!y.value);
+            else
+                return compareValues(x, y);
+        },
+        a);
+}
+bool cellMatches(const DataCell &cell, const std::string &filter) {
+    if (const auto *text = std::get_if<std::string>(&cell))
+        return detail::containsFolded(*text, filter);
+    return detail::containsFolded(dataCellText(cell), filter);
+}
+} // namespace
 std::vector<std::size_t> dataViewRows(ArrayView<DataRow> rows, const DataViewState &state) {
     std::vector<std::size_t> result;
-    std::vector<std::string> filters;
-    for (const auto &f : state.filters)
-        filters.push_back(detail::folded(f));
-    for (std::size_t i = 0; i < rows.count; ++i) {
-        bool match = true;
-        for (std::size_t c = 0; c < filters.size(); ++c)
-            if (!filters[c].empty() &&
-                (c >= rows[i].cells.size() ||
-                 !detail::containsFolded(dataCellText(rows[i].cells[c]), filters[c]))) {
-                match = false;
-                break;
-            }
-        if (match)
+    std::vector<std::pair<std::size_t, std::string>> filters;
+    for (std::size_t c = 0; c < state.filters.size(); ++c)
+        if (!state.filters[c].empty())
+            filters.emplace_back(c, detail::folded(state.filters[c]));
+    for (std::size_t i = 0; i < rows.count; ++i)
+        if (std::all_of(filters.begin(), filters.end(), [&](const auto &filter) {
+                return filter.first < rows[i].cells.size() &&
+                       cellMatches(rows[i].cells[filter.first], filter.second);
+            }))
             result.push_back(i);
-    }
     if (state.sort.empty())
         return result;
-    std::stable_sort(result.begin(), result.end(), [&](auto a, auto b) {
+    // The row index decides between equal cells, so exactly one order is valid.
+    const auto before = [&](std::size_t a, std::size_t b) {
         for (const auto &sort : state.sort) {
-            if (sort.column >= rows[a].cells.size() || sort.column >= rows[b].cells.size())
-                continue;
-            const auto &x = rows[a].cells[sort.column];
-            const auto &y = rows[b].cells[sort.column];
-            int compare = 0;
-            if (x.index() != y.index())
-                compare = x.index() < y.index() ? -1 : 1;
-            else
-                compare = std::visit(
-                    [&](const auto &n) {
-                        using T = std::decay_t<decltype(n)>;
-                        const auto &m = std::get<T>(y);
-                        if constexpr (std::is_same_v<T, double>) {
-                            if (std::isnan(n) || std::isnan(m))
-                                return std::isnan(n) == std::isnan(m) ? 0 : std::isnan(n) ? 1 : -1;
-                        }
-                        if constexpr (std::is_arithmetic_v<T> || std::is_same_v<T, std::string>)
-                            return n < m ? -1 : m < n ? 1 : 0;
-                        else if constexpr (std::is_same_v<T, PropertyEnum>)
-                            return n.value < m.value ? -1 : m.value < n.value ? 1 : 0;
-                        else if constexpr (std::is_same_v<T, PropertyVector>)
-                            return n.values < m.values ? -1 : m.values < n.values ? 1 : 0;
-                        else if constexpr (std::is_same_v<T, PropertyColor>)
-                            return n.rgba < m.rgba ? -1 : m.rgba < n.rgba ? 1 : 0;
-                        else {
-                            const auto leftKey = propertyValueKey(x), rightKey = propertyValueKey(y);
-                            return leftKey < rightKey ? -1 : rightKey < leftKey ? 1 : 0;
-                        }
-                    },
-                    x);
-            if (compare)
-                return sort.descending ? compare > 0 : compare < 0;
+            const bool left = sort.column < rows[a].cells.size(), right = sort.column < rows[b].cells.size();
+            if (left != right)
+                return left; // missing cells come last in both directions
+            const int order = left ? compareCells(rows[a].cells[sort.column], rows[b].cells[sort.column]) : 0;
+            if (order)
+                return sort.descending ? order > 0 : order < 0;
         }
-        return false;
-    });
+        return a < b;
+    };
+    // Sorting costs far more than checking that the previous order still holds for the same rows.
+    const auto &previous = state.rowOrder;
+    if (previous.size() == result.size()) {
+        std::vector<char> matching(rows.count);
+        for (auto row : result)
+            matching[row] = 1;
+        bool valid = true;
+        for (std::size_t n = 0; valid && n < previous.size(); ++n)
+            valid = previous[n] < rows.count && matching[previous[n]] &&
+                    (!n || before(previous[n - 1], previous[n]));
+        if (valid)
+            return previous;
+    }
+    std::sort(result.begin(), result.end(), before);
     return result;
 }
 namespace {
@@ -111,6 +161,10 @@ std::pair<std::size_t, std::size_t> range(const std::vector<std::size_t> &order,
         return i == order.end() ? order.size() : std::size_t(i - order.begin());
     };
     auto a = find(s.anchor), b = find(s.active);
+    if (a == order.size()) // hidden by a filter: the other end is still selected
+        a = b;
+    if (b == order.size())
+        b = a;
     return {std::min(a, b), std::max(a, b)};
 }
 std::vector<std::vector<std::string>> parseTsv(const std::string &text) {
@@ -158,6 +212,9 @@ std::vector<std::vector<std::string>> parseTsv(const std::string &text) {
     if (rows.size() > 1 && rows.back().size() == 1 && rows.back()[0].empty())
         rows.pop_back();
     return rows;
+}
+bool isSecret(const DataColumn &column, const DataCell &cell) {
+    return column.metadata.password || propertyHoldsPassword(cell);
 }
 Property columnProperty(const DataColumn &column, const DataCell &original) {
     Property p;
@@ -216,6 +273,9 @@ DataCell convert(const DataColumn &column, const DataCell &original, const std::
 }
 } // namespace
 std::string copyDataCells(ArrayView<DataRow> rows, const DataViewState &s) {
+    return copyDataCells({}, rows, s);
+}
+std::string copyDataCells(ArrayView<DataColumn> header, ArrayView<DataRow> rows, const DataViewState &s) {
     const auto order = dataViewRows(rows, s);
     auto [a, b] = range(order, rows, s);
     if (b >= order.size())
@@ -228,14 +288,17 @@ std::string copyDataCells(ArrayView<DataRow> rows, const DataViewState &s) {
     if (hi >= columns.size())
         return {};
     std::string out;
+    std::size_t line = 0;
     for (auto i = a; i <= b; ++i) {
         if (i > a)
             out += '\n';
+        line = out.size();
         for (auto c = lo; c <= hi; ++c) {
             if (c > lo)
                 out += '\t';
             const auto column = columns[c];
-            if (column >= rows[order[i]].cells.size())
+            if (column >= rows[order[i]].cells.size() ||
+                (column < header.count && isSecret(header[column], rows[order[i]].cells[column])))
                 continue;
             const auto &cell = rows[order[i]].cells[column];
             Property field;
@@ -255,6 +318,8 @@ std::string copyDataCells(ArrayView<DataRow> rows, const DataViewState &s) {
                 throw std::length_error("Clipboard exceeds 1 MiB");
         }
     }
+    if (line == out.size()) // only a line break tells a last empty cell from the end of the text
+        out += '\n';
     return out;
 }
 DataPasteResult pasteDataCells(ArrayView<DataColumn> columns, ArrayView<DataRow> rows, const DataViewState &s,
@@ -285,6 +350,8 @@ DataPasteResult pasteDataCells(ArrayView<DataColumn> columns, ArrayView<DataRow>
                 const auto &col = columns[column];
                 if (!col.editable)
                     throw std::invalid_argument("Column is read-only");
+                if (values[i][c].empty() && isSecret(col, row.cells[column]))
+                    continue; // copied from a password
                 auto value = convert(col, row.cells[column], values[i][c]);
                 if (o.validate) {
                     auto error = o.validate(row.id, col.id, value);
@@ -350,13 +417,14 @@ std::vector<DataCellEdit> dataView(const char *id, DataViewState &s, ArrayView<D
                 detail::inputText("##filter", s.filters[c]);
             }
         }
-        const auto order = dataViewRows(rows, s);
+        s.rowOrder = dataViewRows(rows, s);
+        const auto &order = s.rowOrder;
         ImGuiListClipper clip;
         // Tables add cell padding to a selectable's height. Let the clipper
         // measure the real table row pitch instead of assuming a widget pitch.
         clip.Begin(int(order.size()));
-        for (std::size_t n = 0; n < order.size(); ++n)
-            if (rows[order[n]].id == s.editing && s.editing) {
+        for (std::size_t n = 0; s.editing && n < order.size(); ++n)
+            if (rows[order[n]].id == s.editing) {
                 clip.IncludeItemByIndex(int(n));
                 break;
             }
@@ -413,7 +481,9 @@ std::vector<DataCellEdit> dataView(const char *id, DataViewState &s, ArrayView<D
                                     s.error = found->second.error;
                                 if (edit.phase != EditPhase::none)
                                     result.push_back({row.id, columns[c].id, edit});
-                                if (edit.committed() || edit.phase == EditPhase::cancel || field.readOnly ||
+                                // A click that changes nothing also reports a cancel, for instance the one
+                                // that opens a combo: only Escape leaves the cell.
+                                if (edit.committed() || field.readOnly ||
                                     ImGui::IsKeyPressed(ImGuiKey_Escape))
                                     s.editing = 0;
                             } catch (const std::exception &e) {
@@ -426,9 +496,10 @@ std::vector<DataCellEdit> dataView(const char *id, DataViewState &s, ArrayView<D
                             s.editFocus = false;
                         }
                         ImGui::SetNextItemWidth(-1);
-                        if (detail::inputText("##edit", s.draft,
-                                              ImGuiInputTextFlags_EnterReturnsTrue |
-                                                  ImGuiInputTextFlags_AutoSelectAll) &&
+                        if (detail::inputText(
+                                "##edit", s.draft,
+                                ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll |
+                                    (columns[c].metadata.password ? ImGuiInputTextFlags_Password : 0)) &&
                             !o.readOnly && !row.readOnly && columns[c].editable) {
                             try {
                                 auto v = convert(columns[c], row.cells[c], s.draft);
@@ -445,7 +516,8 @@ std::vector<DataCellEdit> dataView(const char *id, DataViewState &s, ArrayView<D
                             s.editing = 0;
                     } else {
                         const auto text = dataCellText(row.cells[c]);
-                        if (ImGui::Selectable((text + "###cell").c_str(), picked,
+                        const bool secret = !text.empty() && isSecret(columns[c], row.cells[c]);
+                        if (ImGui::Selectable(((secret ? "********" : text) + "###cell").c_str(), picked,
                                               ImGuiSelectableFlags_AllowDoubleClick,
                                               {0, ImGui::GetFrameHeight()})) {
                             if (!ImGui::GetIO().KeyShift) {
@@ -468,11 +540,13 @@ std::vector<DataCellEdit> dataView(const char *id, DataViewState &s, ArrayView<D
                     }
                 }
             }
-        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) && !ImGui::GetIO().WantTextInput &&
-            ImGui::GetIO().KeyCtrl) {
+        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows | ImGuiFocusedFlags_NoPopupHierarchy) &&
+            !ImGui::GetIO().WantTextInput && ImGui::GetIO().KeyCtrl) {
             if (ImGui::IsKeyPressed(ImGuiKey_C))
                 try {
-                    ImGui::SetClipboardText(copyDataCells(rows, s).c_str());
+                    const auto text = copyDataCells(columns, rows, s);
+                    if (!text.empty()) // nothing selected: keep the clipboard
+                        ImGui::SetClipboardText(text.c_str());
                     s.error.clear();
                 } catch (const std::exception &e) {
                     s.error = e.what();

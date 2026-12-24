@@ -34,8 +34,14 @@ void mediaPlayer(const char *id, MediaPlayerState &s, MediaBackend &backend, ImV
     if (!s.seeking)
         s.seek = float(position);
     ImGui::BeginDisabled(!data.seekable || duration <= 0);
-    ImGui::SetNextItemWidth(-dp(100));
-    ImGui::SliderFloat(trLabel("Position###seek").c_str(), &s.seek, 0, float(duration), "%.1f s");
+    // Room for the label and the longest time beside the slider.
+    const auto label = trLabel("Position###seek");
+    char longest[48];
+    std::snprintf(longest, sizeof(longest), "%.1f / %.1f s", duration, duration);
+    const float beside = ImGui::CalcTextSize(label.c_str(), nullptr, true).x + ImGui::GetStyle().ItemInnerSpacing.x +
+                         ImGui::GetStyle().ItemSpacing.x + ImGui::CalcTextSize(longest).x;
+    ImGui::SetNextItemWidth(std::max(dp(60), ImGui::GetContentRegionAvail().x - beside));
+    ImGui::SliderFloat(label.c_str(), &s.seek, 0, float(duration), "%.1f s");
     s.seeking = ImGui::IsItemActive();
     if (ImGui::IsItemDeactivatedAfterEdit())
         backend.seek(std::clamp(double(s.seek), 0., duration));

@@ -86,6 +86,6 @@ inline void Heatmap(const Capture& capture,int& selected_surface,int& selected_t
     }
     else cyui::textDim("Select a tile to inspect its stages. The largest recorded surface is selected initially.");
     cyui::textFaint("Gray = unavailable. Colors are relative to this surface and selected stage; they are not shader or actor attribution.");
-    cyui::textFaint("Wheel: zoom | Middle drag: pan | Double click: fit surface");
+    cyui::textFaint("Wheel: zoom | Left or middle drag: pan | Double click: fit surface");
 }
 }

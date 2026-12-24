@@ -96,6 +96,7 @@ struct GridState {
     std::uint64_t editRevision = 0;
     std::vector<float> widths; // logical units, optional initial column widths
     std::string error;
+    bool selecting = false; // a drag started on a cell and the button is still down
     GridRange selection() const {
         return GridRange{anchor, current}.normalized();
     }

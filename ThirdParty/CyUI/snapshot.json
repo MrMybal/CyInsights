@@ -1,6 +1,6 @@
 {
   "source": "https://github.com/MrMybal/CyUI",
-  "commit": "6ef01cfcdb197f3a89d64618ce5ef8818c704728",
-  "version": "1.2.0",
-  "scope": "Unmodified native snapshot for CyMCPSDK ChatUI"
+  "commit": "5a6254d8a162e560662e85d24043883ef0c1f895",
+  "version": "1.3.0",
+  "scope": "Unmodified native snapshot shared by the application and CyMCPSDK ChatUI"
 }

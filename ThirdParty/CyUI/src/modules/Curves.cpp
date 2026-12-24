@@ -9,15 +9,23 @@ double bezier(double a, double b, double c, double d, double t) {
     const double u = 1 - t;
     return u * u * u * a + 3 * u * u * t * b + 3 * u * t * t * c + t * t * t * d;
 }
-ItemId fresh(const std::vector<CurvePoint> &p) {
-    std::unordered_set<ItemId> used;
-    for (const auto &x : p)
-        used.insert(x.id);
-    ItemId id = 1;
-    while (used.count(id))
-        ++id;
-    return id;
-}
+// Hands out the lowest IDs no key uses yet.
+class FreshIds {
+  public:
+    explicit FreshIds(const std::vector<CurvePoint> &points) {
+        for (const auto &p : points)
+            used_.insert(p.id);
+    }
+    ItemId next() {
+        while (!used_.insert(id_).second)
+            ++id_;
+        return id_;
+    }
+
+  private:
+    std::unordered_set<ItemId> used_;
+    ItemId id_ = 1;
+};
 } // namespace
 double evaluateCurve(ArrayView<CurvePoint> p, double t, double fallback) {
     if (!p.count || !std::isfinite(t))
@@ -86,7 +94,11 @@ Edit<std::vector<CurvePoint>> curveEditor(const char *id, CurveState &s,
         s.before.clear();
         s.preview.clear();
     };
-    if (s.dragging && (o.revision != s.revision || o.readOnly || ImGui::IsKeyPressed(ImGuiKey_Escape))) {
+    const bool lost = detail::pointerLost(), dragged = detail::pointerDragged();
+    if (lost)
+        s.boxing = false;
+    if (s.dragging && (o.revision != s.revision || lost || (!dragged && !ImGui::IsMouseDown(0)) || o.readOnly ||
+                       ImGui::IsKeyPressed(ImGuiKey_Escape))) {
         clear();
         result.phase = EditPhase::cancel;
     }
@@ -99,6 +111,7 @@ Edit<std::vector<CurvePoint>> curveEditor(const char *id, CurveState &s,
     else if (ImGui::IsMouseClicked(0))
         s.focused = false;
     const auto &shown = s.dragging ? s.preview : points;
+    const std::unordered_set<ItemId> chosen(s.selection.begin(), s.selection.end());
     const CurvePoint *hit = nullptr;
     int handle = 0;
     float distance = dp(8);
@@ -110,7 +123,7 @@ Edit<std::vector<CurvePoint>> curveEditor(const char *id, CurveState &s,
             hit = &p;
             handle = 0;
         }
-        if (o.handles && selected(s.selection, p.id) && p.shape == CurveShape::bezier)
+        if (o.handles && p.shape == CurveShape::bezier && chosen.count(p.id))
             for (int side : {-1, 1}) {
                 const auto h = side < 0 ? p.in : p.out;
                 const auto a = screen({p.time + h.x, p.value + h.y});
@@ -133,7 +146,7 @@ Edit<std::vector<CurvePoint>> curveEditor(const char *id, CurveState &s,
                                result.value.end());
         } else {
             const double t = o.snapTime ? o.snapTime(mouse.x) : snapValue(mouse.x, o.snap);
-            result.value.push_back({fresh(points), t, mouse.y});
+            result.value.push_back({FreshIds(points).next(), t, mouse.y});
         }
         std::stable_sort(result.value.begin(), result.value.end(),
                          [](const CurvePoint &a, const CurvePoint &b) { return a.time < b.time; });
@@ -166,23 +179,24 @@ Edit<std::vector<CurvePoint>> curveEditor(const char *id, CurveState &s,
             double delta = mouse.x - s.grab.x;
             const double dy = mouse.y - s.grab.y;
             // The grabbed key snaps; the other selected keys follow by the same delta.
-            if (!s.handle && !io.KeyAlt)
+            if (dragged && !s.handle && !io.KeyAlt)
                 for (const auto &p : s.before)
                     if (p.id == s.active)
                         delta = (o.snapTime ? o.snapTime(p.time + delta) : snapValue(p.time + delta, o.snap)) -
                                 p.time;
-            for (auto &p : s.preview)
-                if (selected(s.selection, p.id)) {
-                    if (s.handle && p.id == s.active) {
-                        auto &h = s.handle < 0 ? p.in : p.out;
-                        h.x += delta;
-                        h.y += dy;
-                        h.x = s.handle < 0 ? std::min(0., h.x) : std::max(0., h.x);
-                    } else if (!s.handle) {
-                        p.time += delta;
-                        p.value += dy;
+            if (dragged)
+                for (auto &p : s.preview)
+                    if (chosen.count(p.id)) {
+                        if (s.handle && p.id == s.active) {
+                            auto &h = s.handle < 0 ? p.in : p.out;
+                            h.x += delta;
+                            h.y += dy;
+                            h.x = s.handle < 0 ? std::min(0., h.x) : std::max(0., h.x);
+                        } else if (!s.handle) {
+                            p.time += delta;
+                            p.value += dy;
+                        }
                     }
-                }
             std::stable_sort(s.preview.begin(), s.preview.end(),
                              [](const CurvePoint &a, const CurvePoint &b) { return a.time < b.time; });
             if (result.phase != EditPhase::begin && (io.MouseDelta.x != 0 || io.MouseDelta.y != 0))
@@ -196,10 +210,10 @@ Edit<std::vector<CurvePoint>> curveEditor(const char *id, CurveState &s,
         const auto a = screen(s.boxStart), b = screen(mouse);
         const Rect box{{std::min(a.x, b.x), std::min(a.y, b.y)}, {std::max(a.x, b.x), std::max(a.y, b.y)}};
         d->AddRectFilled(box.min, box.max, palette().selection);
-        d->AddRect(box.min, box.max, palette().accent, 0, 0, dp(1));
+        detail::strokeRect(d, box.min, box.max, palette().accent, 0, dp(1));
         if (!ImGui::IsMouseDown(0)) {
             for (const auto &p : points)
-                if (box.contains(screen({p.time, p.value})) && !selected(s.selection, p.id))
+                if (box.contains(screen({p.time, p.value})) && !chosen.count(p.id))
                     s.selection.push_back(p.id);
             s.boxing = false;
         }
@@ -214,16 +228,18 @@ Edit<std::vector<CurvePoint>> curveEditor(const char *id, CurveState &s,
         if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_C)) {
             s.clipboard.clear();
             for (const auto &p : points)
-                if (selected(s.selection, p.id))
+                if (chosen.count(p.id))
                     s.clipboard.push_back(p);
         }
         if (!o.readOnly && io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_V) && !s.clipboard.empty()) {
             result.value = points;
             s.selection.clear();
             const double origin = s.clipboard.front().time;
+            const double at = f.hovered ? mouse.x : s.view.x.value(.5);
+            FreshIds ids(points);
             for (auto p : s.clipboard) {
-                p.id = fresh(result.value);
-                p.time = p.time - origin + mouse.x;
+                p.id = ids.next();
+                p.time = p.time - origin + at;
                 result.value.push_back(p);
                 s.selection.push_back(p.id);
             }
@@ -232,13 +248,15 @@ Edit<std::vector<CurvePoint>> curveEditor(const char *id, CurveState &s,
             result.phase = EditPhase::commit;
         }
         if (!o.readOnly && ImGui::IsKeyPressed(ImGuiKey_Delete) && !s.selection.empty()) {
-            result.value = points;
-            result.value.erase(
-                std::remove_if(result.value.begin(), result.value.end(),
-                               [&](const CurvePoint &p) { return selected(s.selection, p.id); }),
-                result.value.end());
-            result.phase = EditPhase::commit;
-            clear();
+            std::vector<CurvePoint> kept;
+            for (const auto &p : points)
+                if (!chosen.count(p.id))
+                    kept.push_back(p);
+            if (kept.size() != points.size()) {
+                result = {EditPhase::commit, std::move(kept)};
+                clear();
+            }
+            s.selection.clear();
         }
     }
     const auto &drawPoints = s.dragging ? s.preview : (result.committed() ? result.value : points);
@@ -262,11 +280,12 @@ Edit<std::vector<CurvePoint>> curveEditor(const char *id, CurveState &s,
         } else
             have = false;
     }
+    const std::unordered_set<ItemId> marked(s.selection.begin(), s.selection.end());
     for (const auto &p : drawPoints) {
         const auto q = screen({p.time, p.value});
         if (std::isfinite(q.x) && std::isfinite(q.y))
-            d->AddCircleFilled(q, dp(selected(s.selection, p.id) ? 4.5f : 3.5f),
-                               selected(s.selection, p.id) ? palette().text : palette().accent);
+            d->AddCircleFilled(q, dp(marked.count(p.id) ? 4.5f : 3.5f),
+                               marked.count(p.id) ? palette().text : palette().accent);
     }
     return result;
 }

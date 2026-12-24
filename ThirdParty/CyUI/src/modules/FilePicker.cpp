@@ -6,14 +6,21 @@ bool filename(const std::string &name) {
     return !name.empty() && name != "." && name != ".." && name.find_first_of("/\\:") == std::string::npos &&
            std::none_of(name.begin(), name.end(), [](unsigned char c) { return c < 32; });
 }
-std::string clean(const std::string &path) {
+// "//server/share/..." or its backslash form.
+bool networkPath(const std::string &path) {
+    const auto separator = [&](std::size_t at) { return path[at] == '/' || path[at] == '\\'; };
+    return path.size() > 2 && separator(0) && separator(1) && !separator(2);
+}
+std::string clean(const std::string &path, bool network) {
     if (path.empty())
         return {};
     std::string text = path;
     std::replace(text.begin(), text.end(), '\\', '/');
+    if (text.size() == 2 && text[1] == ':')
+        text += '/'; // the drive itself, as reached from one of its folders
     if (text[0] != '/' && !(text.size() >= 3 && text[1] == ':' && text[2] == '/'))
         return {};
-    const std::string prefix = text[0] == '/' ? "/" : text.substr(0, 3);
+    const std::string prefix = text[0] != '/' ? text.substr(0, 3) : network && networkPath(path) ? "//" : "/";
     std::vector<std::string> parts;
     std::size_t at = prefix.size();
     while (at <= text.size()) {
@@ -45,9 +52,28 @@ std::string clean(const std::string &path) {
 std::string join(const std::string &dir, const std::string &name) {
     return dir + (dir.empty() || dir.back() == '/' ? "" : "/") + name;
 }
+int compareFolded(std::string_view a, std::string_view b) {
+    const auto fold = [](char c) {
+        const auto u = static_cast<unsigned char>(c);
+        return u < 128 ? std::tolower(u) : int(u);
+    };
+    const auto size = std::min(a.size(), b.size());
+    for (std::size_t i = 0; i < size; ++i)
+        if (const int order = fold(a[i]) - fold(b[i]))
+            return order;
+    return a.size() < b.size() ? -1 : a.size() > b.size();
+}
+// Windows ignores the case and trailing dots and spaces. Elsewhere this only asks once more.
+bool maybeSameFile(std::string_view a, std::string_view b) {
+    const auto trimmed = [](std::string_view name) {
+        return name.substr(0, name.find_last_not_of(". ") + 1);
+    };
+    return compareFolded(trimmed(a), trimmed(b)) == 0;
+}
 } // namespace
 std::string normalizeFilePath(const std::string &path, const std::string &root) {
-    const auto base = clean(root), value = clean(path);
+    const bool network = networkPath(root);
+    const auto base = clean(root, network), value = clean(path, network);
     if (base.empty() || value.empty())
         return {};
     if (value == base)
@@ -58,15 +84,14 @@ std::string normalizeFilePath(const std::string &path, const std::string &root) 
 bool fileMatchesFilter(const std::string &name, const FileFilter &filter) {
     if (filter.extensions.empty())
         return true;
-    auto lower = detail::folded(name);
-    for (auto ext : filter.extensions) {
-        ext = detail::folded(ext);
+    for (const auto &ext : filter.extensions) {
         if (ext == "*" || ext == "*.*")
             return true;
-        if (!ext.empty() && ext[0] != '.')
-            ext = '.' + ext;
-        if (!ext.empty() && lower.size() >= ext.size() &&
-            lower.compare(lower.size() - ext.size(), ext.size(), ext) == 0)
+        if (ext.empty() || name.size() < ext.size())
+            continue;
+        const auto at = name.size() - ext.size();
+        if ((ext[0] == '.' || (at && name[at - 1] == '.')) &&
+            compareFolded(std::string_view(name).substr(at), ext) == 0)
             return true;
     }
     return false;
@@ -88,16 +113,16 @@ FilePickerResult validateFilePicker(const FilePickerState &s, const FileListing 
         if (!o.filters.empty() &&
             (s.filter >= o.filters.size() || !fileMatchesFilter(s.filename, o.filters[s.filter])))
             return r;
-        const auto found = std::find_if(listing.entries.begin(), listing.entries.end(),
-                                        [&](const auto &e) { return e.name == s.filename; });
-        if (found != listing.entries.end()) {
-            if (found->directory)
+        bool exists = false;
+        for (const auto &e : listing.entries) {
+            if (e.directory && e.name == s.filename)
                 return r;
-            if (o.confirmOverwrite && !overwriteConfirmed) {
-                r.overwriteRequested = true;
-                r.paths = {join(r.directory, s.filename)};
-                return r;
-            }
+            exists |= !e.directory && maybeSameFile(e.name, s.filename);
+        }
+        if (exists && o.confirmOverwrite && !overwriteConfirmed) {
+            r.overwriteRequested = true;
+            r.paths = {join(r.directory, s.filename)};
+            return r;
         }
         r.paths = {join(r.directory, s.filename)};
         r.accepted = true;
@@ -129,12 +154,13 @@ FilePickerResult filePicker(const char *id, FilePickerState &s, const FileListin
             s.error = "Path is outside the allowed root";
             return;
         }
+        s.pathText = next;
+        s.error.clear();
         if (next == s.directory)
             return;
-        s.directory = s.pathText = next;
+        s.directory = next;
         s.selection.clear();
         s.pendingOverwrite.clear();
-        s.error.clear();
         r.navigate = true;
         r.directory = next;
         if (record) {
@@ -163,16 +189,19 @@ FilePickerResult filePicker(const char *id, FilePickerState &s, const FileListin
         }
     }
     ImGui::SameLine();
-    if (ghostButton(trLabel("Up").c_str())) {
-        auto end = s.directory.find_last_of('/');
-        navigate(end == 0 ? "/" : s.directory.substr(0, end), true);
+    const auto root = normalizeFilePath(o.root, o.root);
+    {
+        ScopedDisabled disabled(normalizeFilePath(s.directory, o.root) == root);
+        if (ghostButton(trLabel("Up").c_str())) {
+            auto end = s.directory.find_last_of('/');
+            navigate(end == 0 ? "/" : s.directory.substr(0, end), true);
+        }
     }
     ImGui::SameLine();
     ImGui::SetNextItemWidth(-1);
     if (detail::inputText("##path", s.pathText, ImGuiInputTextFlags_EnterReturnsTrue))
         navigate(s.pathText, true);
     // Clickable breadcrumbs use the same validated navigation path as typed input.
-    const auto root = normalizeFilePath(o.root, o.root);
     if (!root.empty()) {
         if (ghostButton(root.c_str()))
             navigate(root, true);
@@ -220,18 +249,32 @@ FilePickerResult filePicker(const char *id, FilePickerState &s, const FileListin
                 continue;
             entries.push_back(i);
         }
-        std::stable_sort(entries.begin(), entries.end(), [&](auto a, auto b) {
+        // The index decides between equal names, so exactly one order is valid.
+        const auto before = [&](std::size_t a, std::size_t b) {
             const auto &x = listing.entries[a];
             const auto &y = listing.entries[b];
             if (x.directory != y.directory)
                 return x.directory;
-            return detail::folded(x.name) < detail::folded(y.name);
-        });
+            const int order = compareFolded(x.name, y.name);
+            return order ? order < 0 : a < b;
+        };
+        // Sorting costs far more than checking that the previous order still holds for the same entries.
+        bool sorted = s.order.size() == entries.size();
+        std::vector<char> matching(sorted ? listing.entries.size() : 0);
+        for (std::size_t n = 0; sorted && n < entries.size(); ++n)
+            matching[entries[n]] = 1;
+        for (std::size_t n = 0; sorted && n < s.order.size(); ++n)
+            sorted = s.order[n] < matching.size() && matching[s.order[n]] &&
+                     (!n || before(s.order[n - 1], s.order[n]));
+        if (!sorted) {
+            std::sort(entries.begin(), entries.end(), before);
+            s.order = std::move(entries);
+        }
         ImGuiListClipper clip;
-        clip.Begin(int(entries.size()));
+        clip.Begin(int(s.order.size()));
         while (clip.Step())
             for (int n = clip.DisplayStart; n < clip.DisplayEnd; ++n) {
-                const auto &e = listing.entries[entries[std::size_t(n)]];
+                const auto &e = listing.entries[s.order[std::size_t(n)]];
                 ScopedID item(e.name.c_str());
                 const bool chosen =
                     std::find(s.selection.begin(), s.selection.end(), e.name) != s.selection.end();
@@ -250,6 +293,7 @@ FilePickerResult filePicker(const char *id, FilePickerState &s, const FileListin
                         } else
                             s.selection = {e.name};
                         s.filename = e.name;
+                        s.error.clear();
                         if (ImGui::IsMouseDoubleClicked(0))
                             submit = true;
                     }
@@ -265,6 +309,7 @@ FilePickerResult filePicker(const char *id, FilePickerState &s, const FileListin
                 if (ImGui::Selectable(trLabel(o.filters[i].label.c_str()).c_str(), s.filter == i)) {
                     s.filter = i;
                     s.selection.clear();
+                    s.error.clear();
                 }
             ImGui::EndCombo();
         }
@@ -273,6 +318,8 @@ FilePickerResult filePicker(const char *id, FilePickerState &s, const FileListin
         ImGui::SetNextItemWidth(-1);
         if (detail::inputText("##filename", s.filename, ImGuiInputTextFlags_EnterReturnsTrue))
             submit = true;
+        if (ImGui::IsItemEdited())
+            s.error.clear();
     }
     if (primaryButton(trLabel(o.mode == FilePickerMode::saveFile ? "Save" : "Open").c_str()))
         submit = true;

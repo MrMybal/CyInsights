@@ -67,8 +67,16 @@ struct PagedCodeEditor::Impl {
     struct Horizontal { int direction; bool extend; };
     std::optional<Horizontal> pendingHorizontal;
     bool deleting = false;
+    bool stale = false; // the caret has not been checked against this revision yet
+    float wheelLines = 0, wheelColumns = 0; // part of a line/column not scrolled yet (precision touchpads)
     std::string error;
 
+    static std::int64_t wholeSteps(float &rest, float amount) {
+        rest += amount;
+        const auto whole = std::trunc(rest);
+        rest -= whole;
+        return std::int64_t(whole);
+    }
     bool valid() const { return document.id && document.revision && document.lines; }
     std::uint64_t next() {
         if (serial == UINT64_MAX) { error = "View request identifiers exhausted"; return 0; }
@@ -107,8 +115,8 @@ struct PagedCodeEditor::Impl {
     }
     void caret(PagedCodePosition point, bool extend, EditPhase phase = EditPhase::commit) {
         if (!position(point)) return;
-        if (!extend) selection.anchor = point;
-        selection.caret = point;
+        if (!extend || stale) selection.anchor = point;
+        selection.caret = point; stale = false;
         selectionEvent = {phase, selection};
         if (const auto c = column(point)) preferredColumn = *c;
         if (point.line < firstLine) moved(point.line, firstColumn);
@@ -207,6 +215,13 @@ struct PagedCodeEditor::Impl {
     }
     void processInput() {
         if (waitingEdit || navigation || pendingHorizontal || inputs.empty() || !valid()) return;
+        if (stale) {
+            // The page that shows the caret clamps it to its line before any edit starts there.
+            const auto line = selection.caret.line;
+            if (line < firstLine || line >= plus(firstLine, visibleLines))
+                moved(line > visibleLines / 2 ? line - visibleLines / 2 : 0, firstColumn);
+            reveal = true; return;
+        }
         auto input = std::move(inputs.front()); inputs.pop_front(); queuedBytes -= input.text.size();
         switch (input.kind) {
         case PagedCodeInputKind::text:
@@ -249,9 +264,12 @@ struct PagedCodeEditor::Impl {
         return true;
     }
     void query() {
-        if (!valid() || failed || cached()) return;
-        auto begin = firstLine > 4 ? firstLine - 4 : 0;
+        if (!valid() || failed) return;
+        const auto begin = firstLine > 4 ? firstLine - 4 : 0;
         const auto count = unsigned(std::min<std::uint64_t>(document.lines - begin, visibleLines + 8));
+        // No page of this view can show a caret the user scrolled away from: do not ask for it.
+        reveal = reveal && selection.caret.line >= begin && selection.caret.line - begin < count;
+        if (cached()) return;
         const auto columns = std::min(8192u, visibleColumns + 16);
         if (reading && reading->firstLine == begin && reading->lines == count &&
             reading->firstColumn == firstColumn && reading->columns == columns &&
@@ -283,12 +301,12 @@ void PagedCodeEditor::setDocument(PagedCodeDocument value) {
         s.dragging = false; s.failed = false; s.error.clear();
     }
     s.document = value;
-    if (identity || !s.valid()) { s.selection = {}; s.firstLine = s.firstColumn = s.preferredColumn = 0; s.reveal = false; }
+    if (identity || !s.valid()) { s.selection = {}; s.firstLine = s.firstColumn = s.preferredColumn = 0; s.reveal = s.stale = false; }
     else if (changed) {
         s.selection.anchor.line = std::min(s.selection.anchor.line, value.lines - 1);
         s.selection.caret.line = std::min(s.selection.caret.line, value.lines - 1);
         s.selection.anchor = s.selection.caret;
-        s.firstLine = std::min(s.firstLine, value.lines - 1); s.reveal = true;
+        s.firstLine = std::min(s.firstLine, value.lines - 1); s.reveal = s.stale = true;
     }
 }
 bool PagedCodeEditor::setOptions(const PagedCodeEditorOptions &value) {
@@ -314,7 +332,8 @@ bool PagedCodeEditor::setSelection(PagedCodeSelection value, bool reveal) {
         }
     }
     if (!s.accepting) s.cancelInputs();
-    s.selection = value; s.reveal = reveal; s.failed = false;
+    s.navigation.reset(); // the host's jump wins over a keyboard one still waiting for its page
+    s.selection = value; s.reveal = reveal; s.failed = s.stale = false;
     s.selectionEvent = {EditPhase::commit, value};
     if (reveal) {
         s.moved(value.caret.line > s.visibleLines / 2 ? value.caret.line - s.visibleLines / 2 : 0, s.firstColumn);
@@ -338,8 +357,11 @@ bool PagedCodeEditor::supplyPage(const PagedCodePage &page) {
     }
     const bool revealing = bool(s.reading->reveal);
     s.rows.swap(prepared); s.firstColumn = page.firstColumn;
-    if (revealing) {
-        if (const auto *row = s.row(s.selection.caret.line)) s.selection.caret.character = std::min(s.selection.caret.character, row->line.characters);
+    if (revealing || s.stale) {
+        if (const auto *row = s.row(s.selection.caret.line)) {
+            s.selection.caret.character = std::min(s.selection.caret.character, row->line.characters);
+            s.stale = false;
+        }
         if (const auto *row = s.row(s.selection.anchor.line)) s.selection.anchor.character = std::min(s.selection.anchor.character, row->line.characters);
         if (const auto c = s.column(s.selection.caret)) s.preferredColumn = *c;
     }
@@ -358,7 +380,12 @@ bool PagedCodeEditor::failRead(std::uint64_t request, const std::string &message
     s.cancelRead(); s.failed = true; s.error = message.substr(0, 4096); return true;
 }
 void PagedCodeEditor::retryRead() { impl_->failed = false; impl_->error.clear(); }
-bool PagedCodeEditor::replaceSelection(std::string_view text) { return impl_->replacement(text); }
+bool PagedCodeEditor::replaceSelection(std::string_view text) {
+    auto &s = *impl_;
+    if (!s.stale) return s.replacement(text);
+    if (!s.valid() || s.document.readOnly || text.empty() || text.size() > s.options.maxInsertionBytes || !validInsertion(text)) return false;
+    s.enqueue({PagedCodeInputKind::text, std::string(text)}); return true;
+}
 bool PagedCodeEditor::requestAction(PagedCodeCommand action) { return impl_->action(action); }
 bool PagedCodeEditor::acceptEdit(std::uint64_t id, PagedCodeDocument document, PagedCodeSelection selection) {
     auto &s = *impl_;
@@ -410,19 +437,19 @@ PagedCodeEditorResult PagedCodeEditor::draw(const char *id, ImVec2 size) {
         s.visibleLines = unsigned(std::clamp(std::floor(canvas.y / height), 1.f, 4080.f));
         s.visibleColumns = unsigned(std::clamp(std::floor(std::max(cell, canvas.x - gutter) / cell), 1.f, 8176.f));
         if (wheel && !(io.KeyCtrl && s.options.wheelZoom)) {
-            if (io.KeyShift) s.moved(s.firstLine, shifted(s.firstColumn, -std::int64_t(wheel * 8), UINT64_MAX - 8192));
-            else s.moved(shifted(s.firstLine, -std::int64_t(wheel * 3), s.valid() ? s.document.lines - 1 : 0), s.firstColumn);
+            if (io.KeyShift) s.moved(s.firstLine, shifted(s.firstColumn, -Impl::wholeSteps(s.wheelColumns, wheel * 8), UINT64_MAX - 8192));
+            else s.moved(shifted(s.firstLine, -Impl::wholeSteps(s.wheelLines, wheel * 3), s.valid() ? s.document.lines - 1 : 0), s.firstColumn);
         }
         if (hovered && io.MouseWheelH) {
             ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelX);
-            s.moved(s.firstLine, shifted(s.firstColumn, -std::int64_t(io.MouseWheelH * 8), UINT64_MAX - 8192));
+            s.moved(s.firstLine, shifted(s.firstColumn, -Impl::wholeSteps(s.wheelColumns, io.MouseWheelH * 8), UINT64_MAX - 8192));
         }
         auto pointAt = [&]() -> std::optional<PagedCodePosition> {
             const auto localY = std::clamp(io.MousePos.y - origin.y, 0.f, canvas.y - dp(1));
             const auto line = plus(s.firstLine, std::uint64_t(localY / height));
             const auto *row = s.row(line); if (!row) return {};
             const auto x = std::max(0.f, io.MousePos.x - origin.x - gutter);
-            return s.hit(*row, plus(s.firstColumn, std::uint64_t(x / cell)));
+            return s.hit(*row, plus(s.firstColumn, std::uint64_t(x / cell + .5f)));
         };
         if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !s.waitingEdit) {
             if (const auto point = pointAt()) {
@@ -478,9 +505,9 @@ PagedCodeEditorResult PagedCodeEditor::draw(const char *id, ImVec2 size) {
                             if (bytes <= s.options.maxInsertionBytes) s.enqueue({PagedCodeInputKind::text, {text, bytes}});
                             else s.error = "Clipboard text exceeds the insertion budget";
                         }
-                    } else if (shortcut(ImGuiKey_Enter)) s.enqueue({PagedCodeInputKind::text, s.options.newline});
+                    } else if (shortcut(ImGuiKey_Enter) || shortcut(ImGuiKey_KeypadEnter) || shortcut(ImGuiMod_Shift | ImGuiKey_Enter)) s.enqueue({PagedCodeInputKind::text, s.options.newline});
                     else if (shortcut(ImGuiKey_Tab)) s.enqueue({PagedCodeInputKind::text, "\t"});
-                    else if (shortcut(ImGuiKey_Backspace)) s.enqueue({PagedCodeInputKind::backspace});
+                    else if (shortcut(ImGuiKey_Backspace) || shortcut(ImGuiMod_Shift | ImGuiKey_Backspace)) s.enqueue({PagedCodeInputKind::backspace});
                     else if (shortcut(ImGuiKey_Delete)) s.enqueue({PagedCodeInputKind::deleteForward});
                     if (!(io.KeyCtrl && !io.KeyAlt) && !io.KeySuper) {
                         std::string text;

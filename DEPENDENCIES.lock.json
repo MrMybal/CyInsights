@@ -131,7 +131,7 @@
   },
   "imgui_override": {
     "source": "https://github.com/MrMybal/CyUI",
-    "commit": "6ef01cfcdb197f3a89d64618ce5ef8818c704728",
+    "commit": "5a6254d8a162e560662e85d24043883ef0c1f895",
     "directory": "third_party/imgui",
     "reason": "Single ImGui source instance shared by the app and CyMCPSDK ChatUI"
   }

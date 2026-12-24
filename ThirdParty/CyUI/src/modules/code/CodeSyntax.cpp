@@ -36,9 +36,9 @@ void add(std::vector<CodeToken> &tokens,std::size_t start,std::size_t length,Tok
         tokens.back().length+=length;
     else tokens.push_back({start,length,role});
 }
-void validate(std::string_view text,const std::vector<CodeToken> &tokens) {
+void validate(std::string_view text,const std::vector<CodeToken> &tokens,bool strict=false) {
     std::size_t end=0;
-    auto boundary=[&](std::size_t at) { return at==text.size() || (static_cast<unsigned char>(text[at])&0xc0)!=0x80; };
+    auto boundary=[&](std::size_t at) { return !strict || at==text.size() || (static_cast<unsigned char>(text[at])&0xc0)!=0x80; };
     if (tokens.size()>text.size()+1) throw std::invalid_argument("Too many syntax tokens");
     for (const auto &t : tokens) {
         if (!t.length || t.start<end || t.start>text.size() || t.length>text.size()-t.start ||
@@ -117,6 +117,10 @@ std::vector<CodeToken> ruleTokens(std::string_view text,const CodeSyntaxRules &r
 namespace detail {
 TokenRole styleRole(std::string_view name) {
     auto has=[&](std::string_view part) { return name.find(part)!=name.npos; };
+    if (name == "SCE_ZIG_KW_PRIMARY" || name == "SCE_ZIG_KW_SECONDARY") return TokenRole::keyword;
+    if (name == "SCE_ZIG_KW_TERTIARY") return TokenRole::number;
+    if (name == "SCE_ZIG_ESCAPECHAR") return TokenRole::string;
+    if (name == "SCE_ZIG_IDENTIFIER_STRING") return TokenRole::text;
     if (has("ESCSEQ_") || has("ERR_ES_")) {
         auto foreground=name.substr(name.find(has("ESCSEQ_") ? "ESCSEQ_" : "ERR_ES_")+(has("ESCSEQ_") ? 7 : 7));
         if (foreground.substr(0,5)=="BOLD_") foreground.remove_prefix(5);
@@ -159,6 +163,46 @@ CodeLanguageInfo codeLanguageInfo(CodeLanguage language) {
     if (const auto *p=builtin(language)) return p->info;
     if (const auto p=extension(language)) return p->profile.info;
     return builtin(CodeLanguage::plain)->info;
+}
+CodeComments codeLanguageComments(CodeLanguage language) {
+    if (const auto p=extension(language)) {
+        if (const auto &rules=p->definition.rules) return {rules->lineComment,rules->blockCommentStart,rules->blockCommentEnd};
+        language=p->definition.base;
+    }
+    using L=CodeLanguage;
+    switch (language) {
+    case L::cpp:case L::c:case L::csharp:case L::javascript:case L::typescript:case L::tsx:case L::rust:case L::glsl:case L::hlsl:
+    case L::json:case L::json5:case L::actionscript:case L::d:case L::escript:case L::go:case L::gui4cli:case L::java:
+    case L::objectiveC:case L::php:case L::rc:case L::swift:case L::unreal:case L::verilog:return {"//","/*","*/"};
+    case L::oscript:case L::zig:case L::zon:return {"//","",""};
+    case L::pascal:return {"//","{","}"};
+    case L::structuredText:return {"//","(*","*)"};
+    case L::cmake:case L::coffeescript:case L::gdscript:case L::makefile:case L::nncrontab:case L::perl:case L::properties:case L::python:
+    case L::r:case L::raku:case L::ruby:case L::shell:case L::tcl:case L::toml:case L::yaml:return {"#","",""};
+    case L::avisynth:return {"#","/*","*/"};
+    case L::nim:return {"#","#[","]#"};
+    case L::powershell:case L::verse:return {"#","<#","#>"};
+    case L::ada:case L::asn1:case L::vhdl:return {"--","",""};
+    case L::haskell:return {"--","{-","-}"};
+    case L::lua:return {"--","--[[","]]"};
+    case L::sql:case L::mssql:return {"--","/*","*/"};
+    case L::assembly:case L::autoit:case L::blitzbasic:case L::ini:case L::innoSetup:case L::kixtart:case L::purebasic:case L::rebol:
+    case L::registry:case L::scheme:return {";","",""};
+    case L::csound:case L::hollywood:case L::nsis:return {";","/*","*/"};
+    case L::lisp:return {";","#|","|#"};
+    case L::erlang:case L::latex:case L::matlab:case L::mmixal:case L::postscript:case L::tex:case L::txt2tags:return {"%","",""};
+    case L::visualProlog:return {"%","/*","*/"};
+    case L::freebasic:case L::visualBasic:return {"'","",""};
+    case L::fortran:case L::fortranFixed:return {"!","",""};
+    case L::baan:return {"|","",""};
+    case L::batch:return {"rem","",""};
+    case L::forth:return {"\\","",""};
+    case L::spice:return {"*","",""};
+    case L::caml:return {"","(*","*)"};
+    case L::css:case L::sas:return {"","/*","*/"};
+    case L::asp:case L::html:case L::jsp:case L::markdown:case L::xml:return {"","<!--","-->"};
+    default:return {};
+    }
 }
 CodeLanguage codeLanguageFromName(std::string_view input) {
     const auto key=folded(input);
@@ -231,7 +275,7 @@ std::vector<CodeToken> highlightCode(std::string_view text,CodeLanguage language
     if (text.size()>32*1024*1024) throw std::length_error("Code source exceeds 32 MiB");
     const auto dynamic=extension(language);
     if (dynamic && dynamic->definition.highlight) {
-        auto tokens=dynamic->definition.highlight(text);validate(text,tokens);return tokens;
+        auto tokens=dynamic->definition.highlight(text);validate(text,tokens,true);return tokens;
     }
     if (dynamic && dynamic->definition.rules) return ruleTokens(text,*dynamic->definition.rules);
     if (language==CodeLanguage::log || (dynamic && dynamic->definition.base==CodeLanguage::log)) return logTokens(text);
@@ -241,6 +285,8 @@ std::vector<CodeToken> highlightCode(std::string_view text,CodeLanguage language
     }
     if (!p || !p->module || language==CodeLanguage::plain || language==CodeLanguage::nfo) return text.empty() ? std::vector<CodeToken>{} : std::vector<CodeToken>{{0,text.size(),TokenRole::text}};
     auto styles=detail::lexSource(text,*p);
+    std::array<TokenRole, 256> roles;
+    roles.fill(TokenRole::count);
     std::unordered_set<std::string> functions(p->functions.begin(),p->functions.end());
     std::vector<CodeToken> tokens;
     for (std::size_t at=0;at<text.size();) {
@@ -248,7 +294,8 @@ std::vector<CodeToken> highlightCode(std::string_view text,CodeLanguage language
         while (end<text.size() && styles[end]==styles[at]) ++end;
         // No lexer may split a UTF-8 code point into conflicting output spans.
         while (end<text.size() && (static_cast<unsigned char>(text[end])&0xc0)==0x80) ++end;
-        const auto role=detail::styleRole((*p->styleNames)[styles[at]]);
+        auto &role = roles[styles[at]];
+        if (role == TokenRole::count) role = detail::styleRole((*p->styleNames)[styles[at]]);
         if (!functions.empty() && role==TokenRole::text) {
             for (std::size_t cursor=at;cursor<end;) {
                 const auto start=cursor;

@@ -3,6 +3,7 @@
 #include "cyui/Interaction.h"
 #include <deque>
 #include <mutex>
+#include <optional>
 #include <string>
 
 namespace cyui {
@@ -38,11 +39,16 @@ struct LogState {
     bool follow = true;
     unsigned levels = 15;
     ItemId selected = 0;
-    // Filter cache, rebuilt when rows, query or levels change.
+    // Filter cache: extended with new rows, rebuilt when the query, the levels or the buffer change.
     std::vector<std::size_t> filtered;
     std::uint64_t filterRevision = 0;
     std::string filterQuery;
     unsigned filterLevels = 0;
+    ItemId filterFirst = 0, filterEnd = 0; // row IDs the cache covers: [first, end)
+    // With follow on, the last row stays in view until the user scrolls up; reaching the end again
+    // resumes it.
+    bool pinned = true;
+    float lastScroll = 0;
 };
 // Returns the clicked row's ID, 0 for none (LogBuffer IDs start at 1).
 CYUI_API ItemId logView(const char *id, LogState &, const LogBuffer &, ImVec2 size = {});
@@ -54,4 +60,25 @@ struct Diagnostic {
 };
 // Returns the clicked diagnostic's ID, 0 for none: give diagnostics nonzero IDs.
 CYUI_API ItemId diagnosticList(const char *id, ArrayView<Diagnostic>, ImVec2 size = {});
+
+enum class TaskStatus { queued, running, succeeded, warning, failed, canceled };
+struct TaskRowData {
+    ItemId id = 0;
+    std::string title, detail;
+    TaskStatus status = TaskStatus::queued;
+    std::optional<float> progress; // normalized, empty is indeterminate for a running task
+    bool canCancel = false;
+    const LogBuffer *log = nullptr;
+};
+struct TaskPanelState {
+    TextFilter filter;
+    std::optional<ItemId> selected;
+    LogState log;
+};
+struct TaskPanelResult {
+    std::optional<ItemId> selected, cancel;
+    bool selectionChanged = false;
+};
+CYUI_API bool taskRow(const char *id, const TaskRowData &, bool selected = false, ImVec2 size = {});
+CYUI_API TaskPanelResult taskPanel(const char *id, TaskPanelState &, ArrayView<TaskRowData>, ImVec2 size = {});
 } // namespace cyui

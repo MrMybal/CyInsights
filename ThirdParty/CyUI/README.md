@@ -12,7 +12,7 @@
     </td>
     <td width="300" align="right" valign="top">
       <p><sub>Library license</sub><br><a href="LICENSE"><strong>MIT</strong></a></p>
-      <p><sub>Versions</sub><br><a href="VERSION.md"><strong>Library 1.2.0</strong><br><strong>Demo 1.2.0</strong></a><br><strong>IN DEVELOPMENT</strong></p>
+      <p><sub>Versions</sub><br><a href="VERSION.md"><strong>Library 1.3.0</strong><br><strong>Demo 1.2.0</strong></a><br><strong>IN DEVELOPMENT</strong></p>
       <p><a href="https://github.com/MrMybal/CyUI/releases/download/v1.2.0/CyUI-Demo-1.2.0-windows-x64.zip"><strong>Download the demo</strong></a><br><sub>Windows x64 · portable</sub></p>
     </td>
   </tr>
@@ -24,11 +24,11 @@ A themed, modular UI library on top of **Dear ImGui 1.92+** for developers of
 desktop editors, creative software and technical tools. Build a consistent C++
 or Python interface, starting with Core and selecting the modules your application uses.
 
-> **IN DEVELOPMENT · Library 1.2.0 · Demo 1.2.0**
+> **IN DEVELOPMENT · Library 1.3.0 · Demo 1.2.0**
 >
 > Try the published Windows gallery, then integrate the library into your own
-> application. The current sources include the bilingual CyDoc manual; the
-> published demo is an earlier snapshot. Read the [version notes and documented limitations](VERSION.md).
+> application. The portable archive includes the complete bilingual CyDoc manual.
+> Read the [version notes and documented limitations](VERSION.md).
 
 [![CyUI widgets, audio controls, docking layout and inspector in the Mid grey theme](docs/screenshots/mid-grey.png)](docs/screenshots/mid-grey.png)
 
@@ -62,7 +62,7 @@ AudioViews also includes a spectrogram, LUFS/LRA and true-peak displays, correla
 The **Envelopes** gallery tab (38) demonstrates host-prepared ADSR/AHDSR curves,
 phase labels and live markers. `cyui::envelope`, in AudioViews, uses the shared Plots fill
 renderer, also available as `cyui::drawCurveFill` for custom canvases. Zero sustain,
-repeated points and baseline crossings are supported. See the [C++ recipe](docs/AI_GUIDE.md#envelopes-and-reusable-curve-fills).
+repeated points and baseline crossings are supported. See the [C++ recipe](Documentation/Documentation.html#/en/module-recipes/envelopes-and-reusable-curve-fills).
 
 ![Audio analysis: spectrogram, LUFS, EQ and phase, dynamics, true peak and correlation](docs/screenshots/audio-analysis.png)
 
@@ -100,6 +100,11 @@ The host owns validation and Undo transactions.
 
 ![Editor details panel with material preview and grouped identity, surface, texture and rendering properties](docs/screenshots/details-inspector.png)
 
+`DataView` shows large tables with sorting, filtering and typed cell editors.
+It masks password columns and records containing a password, and leaves those
+cells empty on copy. For a custom Copy action, [pass the column definitions](Documentation/Documentation.html#/en/editor-tools/views)
+so the same rules apply.
+
 #### Code editing and comparison
 
 `Code` provides syntax-colored source views and annotations. `CodeEditor` adds
@@ -109,6 +114,10 @@ The native Diff viewer uses one scrolling canvas for both columns, keeping rows
 aligned during wheel, trackpad and scrollbar movement. Long lines share a
 horizontal text offset while their line-number gutters stay visible. See
 [the Diff guide](Documentation/Documentation.html#/en/diff).
+
+For files of 256 KiB or more, `CodeEditor` waits for a pause in typing before
+refreshing syntax colors. Use [PagedCodeEditor](Documentation/Documentation.html#/en/paged-code)
+when the application loads only parts of a file at a time.
 
 ![Code and CodeEditor: annotated source and an editable C++ document](docs/screenshots/code-editor.png)
 
@@ -181,8 +190,9 @@ or ImGui style metrics for sizes. Themes can be edited and saved as `.cytheme`.
 | --- | --- | --- |
 | ![CyUI controls in Light grey](docs/screenshots/light-grey.png) | ![CyUI controls in Violet](docs/screenshots/violet.png) | ![CyUI controls in Navy](docs/screenshots/navy.png) |
 
-Fonts and icons are loaded from the OS or host-provided files, rather than
-redistributed. Supply suitable fonts and fallbacks for the platforms and scripts
+Code views use the bundled [JetBrains Mono](third_party/jetbrains-mono/OFL.txt).
+Other fonts and icons come from the OS or the host application.
+Supply suitable fonts and fallbacks for the platforms and scripts
 your application supports. Theme, DPI, fonts and notifications are per ImGui
 context; initialize each context separately.
 
@@ -207,10 +217,12 @@ adding a code editor, audio engine or browser.
 | `CyUI::Diff` | Unified/split comparisons, inline changes and hunk navigation |
 | `CyUI::Inspector` | Typed properties, virtual Array/Set/Map editors, optional/enum/flags, validation and draft edits |
 | `CyUI::Assets` | Folder trees, grids/lists, thumbnails, filtering and drag/drop |
-| `CyUI::Images` | Image navigation, checkerboard, crop and gradient stops |
+| `CyUI::Images` | Image navigation, synchronized A/B comparisons, annotations, crop and gradients |
 | `CyUI::Viewport` | Host-rendered scene surfaces, orbit camera and 2D transform controls |
 | `CyUI::Commands` | Searchable keyboard command palette |
 | `CyUI::Diagnostics` | Bounded logs, filters and diagnostic navigation |
+| `CyUI::Terminal` | Embeddable VT terminal with scrollback, selection and host-owned shell I/O |
+| `CyUI::HexView` | Virtual read-only hex/ASCII view with selection, offset navigation and range highlights |
 | `CyUI::DocumentViews` | Native Markdown/GFM, images, spoilers, tasks, tables and transcripts |
 | `CyUI::DocumentEditor` | Live/source/split/reading editor |
 | `CyUI::DocumentIO` | Markdown/CyMD buffers, HTML clipboard |
@@ -248,16 +260,18 @@ bundle CEF or Unreal Engine; its Web page needs a CEF-enabled build for live bro
 
 ### Read the local manual
 
+The CyDoc **0.2.0** manual includes a [guided first panel](Documentation/Documentation.html#/en/integration/first-panel), a [Python walkthrough](Documentation/Documentation.html#/en/python/gallery) and [troubleshooting by symptom](Documentation/Documentation.html#/en/troubleshooting). Topic trees and Previous/Next links guide reading; diagrams include a text explanation and in-window enlargement. See [reader controls and contextual help](Documentation/Documentation.html#/en/help/reader).
+
 Open [Documentation/Documentation.html](Documentation/Documentation.html#/en/overview)
 from your source checkout or a current source-built distribution. Keep the
 entire `Documentation/` folder together. The genuine CyDoc reader provides
 English/French navigation, search, API recipes and image enlargement inside the
 window. Reading needs no server, CDN, account or Internet connection.
 
-In current source builds, **Help → Documentation** or **F1** opens the manual in
+In the portable demo and current source builds, **Help → Documentation** or **F1** opens the manual in
 the demo's current language. The Python gallery also provides contextual help.
 On GitHub, the HTML file link opens its source preview; open the downloaded HTML
-file in a browser to read the manual. The older published 1.2.0 ZIP predates this help integration.
+file in a browser to read the manual.
 
 ## Source, build and required libraries
 
@@ -433,6 +447,21 @@ and the repository's native, Python, Web and Unreal tests.
 
 </details>
 
+### Repackage a validated Windows build
+
+To refresh the existing demo archive without recompiling its executable, supply
+the retained binary and its release version explicitly:
+
+```sh
+python tools/package_demo.py --reuse-executable build/cyui_demo.exe --version 1.2.0
+```
+
+The packager includes the current offline manual and notices, verifies the ZIP,
+renders the extracted demo in both languages and all five themes, and writes its
+checksums. `build-info.json` records the executable hash and packaging commit;
+a retained binary's original source commit is left unspecified when unavailable.
+Without these options, the packager rebuilds from the current sources.
+
 ### Regenerate the documentation
 
 ```sh
@@ -480,7 +509,7 @@ Engine binaries, and does not redistribute operating-system fonts.
 
 | Library · source | License · terms | Use / scope |
 | --- | --- | --- |
-| [CyDoc 0.1.0](https://github.com/MrMybal/CyDoc) | [MIT](Documentation/DocData/CyDoc-LICENSE.txt) | Distributed offline reader, with image and gallery modules. |
+| [CyDoc 0.2.0](https://github.com/MrMybal/CyDoc) | [MIT](Documentation/DocData/CyDoc-LICENSE.txt) | Distributed offline reader, with image and gallery modules. |
 | [marked 17.0.6](https://github.com/markedjs/marked) | [MIT](https://github.com/markedjs/marked/blob/v17.0.6/LICENSE.md) | Build-time Markdown compilation. |
 | [PrismJS 1.30.0](https://github.com/PrismJS/prism) | [MIT](https://github.com/PrismJS/prism/blob/v1.30.0/LICENSE) | Build-time syntax highlighting. |
 | [esbuild 0.25.12](https://github.com/evanw/esbuild) | [MIT](https://github.com/evanw/esbuild/blob/v0.25.12/LICENSE.md) | Build-time reader bundling. |

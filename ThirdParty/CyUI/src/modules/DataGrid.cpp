@@ -1,5 +1,6 @@
 #include "cyui/modules/DataGrid.h"
 #include "ModuleInternal.h"
+#include <atomic>
 #include <deque>
 #include <stdexcept>
 #include <limits>
@@ -49,6 +50,11 @@ bool equalCell(const GridCell &a, const GridCell &b) {
     return a.text == b.text && a.style == b.style && a.alignment == b.alignment && a.decimals == b.decimals &&
            a.literal == b.literal;
 }
+// Unique across models, so a view caching results by revision also notices a replaced model.
+std::uint64_t nextRevision() {
+    static std::atomic<std::uint64_t> last{0};
+    return ++last;
+}
 int gridInputCallback(ImGuiInputTextCallbackData *data) {
     if (data->EventFlag == ImGuiInputTextFlags_CallbackCharFilter && data->EventChar == '\t')
         return 1;
@@ -70,7 +76,7 @@ struct GridModel::Impl {
     Snapshot value;
     std::deque<Change> undo, redo;
     std::size_t historyBytes = 0;
-    std::uint64_t revision = 1;
+    std::uint64_t revision = nextRevision();
     // The entry holds the next values on arrival and the inverse change after swapping.
     void apply(std::deque<Change> &destination) {
         auto &change = destination.back();
@@ -93,7 +99,7 @@ struct GridModel::Impl {
             historyBytes -= destination.front().bytes;
             destination.pop_front();
         }
-        ++revision;
+        revision = nextRevision();
     }
     bool perform(Change next) {
         undo.push_back(std::move(next));
@@ -335,8 +341,11 @@ bool GridModel::paste(GridAddress at, const std::string &text, char sep) {
         for (std::size_t x = 0; x < columns(); ++x)
             s.cells[r * nc + x] = cell(r, x);
     for (std::size_t r = 0; r < values.size(); ++r)
-        for (std::size_t x = 0; x < values[r].size(); ++x)
-            s.cells[(r + at.row) * nc + x + at.column].text = values[r][x];
+        for (std::size_t x = 0; x < values[r].size(); ++x) {
+            auto &target = s.cells[(r + at.row) * nc + x + at.column];
+            target.text = values[r][x];
+            target.literal = false;
+        }
     return impl_->commit(std::move(s));
 }
 bool GridModel::undo() {
@@ -425,9 +434,12 @@ GridResult dataGrid(const char *id, GridState &s, GridModel &m, ImVec2 size, con
     };
     auto commit = [&]() {
         if (s.editing && !o.readOnly) {
-            if (o.beforeChange)
-                o.beforeChange();
-            m.setText(s.editingCell.row, s.editingCell.column, s.draft);
+            // Leaving an untouched cell must not retype it: imported text would become a number or formula.
+            if (s.draft != m.cell(s.editingCell.row, s.editingCell.column).text) {
+                if (o.beforeChange)
+                    o.beforeChange();
+                m.setText(s.editingCell.row, s.editingCell.column, s.draft);
+            }
             result.committed = true;
         }
         s.editing = false;
@@ -513,17 +525,20 @@ GridResult dataGrid(const char *id, GridState &s, GridModel &m, ImVec2 size, con
     }
     if (!s.error.empty())
         textColoured(palette().error, "%s", s.error.c_str());
-    const bool focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
+    // Only this grid: keys typed in a sibling field or in a popup must never reach the cells.
+    const bool focused =
+        ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows | ImGuiFocusedFlags_NoPopupHierarchy);
     auto &io = ImGui::GetIO();
+    s.selecting = s.selecting && ImGui::IsMouseDown(0);
     if (focused && s.hasSelection && !s.editing) {
-        const bool mod = io.KeyCtrl || io.KeySuper;
+        const bool mod = (io.KeyCtrl || io.KeySuper) && !io.KeyAlt; // AltGr is Ctrl+Alt
         if (o.clipboard && mod && ImGui::IsKeyPressed(ImGuiKey_C))
             ImGui::SetClipboardText(m.copy(s.selection()).c_str());
         if (!o.readOnly) {
             if (o.clipboard && mod && ImGui::IsKeyPressed(ImGuiKey_V))
                 action([&] {
                     const char *p = ImGui::GetClipboardText();
-                    if (p)
+                    if (p && *p) // empty when the clipboard holds no text, such as an image
                         m.paste(s.selection().first, p);
                 });
             if (o.history && mod && ImGui::IsKeyPressed(ImGuiKey_Z))
@@ -573,13 +588,14 @@ GridResult dataGrid(const char *id, GridState &s, GridModel &m, ImVec2 size, con
         if (s.reveal)
             clip.IncludeItemByIndex(int(s.current.row));
         while (clip.Step())
-            for (int row = clip.DisplayStart; row < clip.DisplayEnd; ++row) {
+            // The context menu may remove rows or columns while they are being drawn.
+            for (int row = clip.DisplayStart; row < clip.DisplayEnd && std::size_t(row) < m.rows(); ++row) {
                 ImGui::TableNextRow(0, dp(o.rowHeight));
                 if (lead) {
                     ImGui::TableNextColumn();
                     ImGui::Text("%d", row + 1);
                 }
-                for (std::size_t col = 0; col < m.columns(); ++col) {
+                for (std::size_t col = 0; col < m.columns() && std::size_t(row) < m.rows(); ++col) {
                     if (!ImGui::TableNextColumn())
                         continue;
                     ScopedID rkey{row};
@@ -606,7 +622,7 @@ GridResult dataGrid(const char *id, GridState &s, GridModel &m, ImVec2 size, con
                             ImGui::SetKeyOwner(ImGuiKey_Tab, inputId);
                         if (ImGui::IsKeyPressed(ImGuiKey_Escape)) {
                             s.editing = false;
-                        } else if (submitted || tab || ImGui::IsItemDeactivatedAfterEdit()) {
+                        } else if (submitted || tab || ImGui::IsItemDeactivated()) {
                             action([&] {});
                             if (submitted || tab) {
                                 if (tab) {
@@ -633,8 +649,14 @@ GridResult dataGrid(const char *id, GridState &s, GridModel &m, ImVec2 size, con
                         if (cell.style & 1)
                             ImGui::PushFont(boldFont() ? boldFont() : ImGui::GetFont(), ImGui::GetFontSize());
                         const auto position = ImGui::GetCursorScreenPos();
-                        if (ImGui::Selectable("##cell", false, ImGuiSelectableFlags_AllowDoubleClick,
+                        const auto cellFlags =
+                            ImGuiSelectableFlags_AllowDoubleClick |
+                            ImGuiSelectableFlags(ImGuiSelectableFlags_SelectOnClick); // a drag starts here
+                        if (ImGui::Selectable("##cell", false, cellFlags,
                                               {0, dp(o.rowHeight) - ImGui::GetStyle().CellPadding.y * 2})) {
+                            if (s.editing) // the editor may be scrolled out of view
+                                action([] {});
+                            s.selecting = ImGui::IsMouseDown(0);
                             s.current = address;
                             if (!io.KeyShift || !s.hasSelection)
                                 s.anchor = address;
@@ -652,7 +674,9 @@ GridResult dataGrid(const char *id, GridState &s, GridModel &m, ImVec2 size, con
                             shownAt.x += std::max(0.f, (ImGui::GetContentRegionAvail().x - textWidth) * .5f);
                         auto *draw = ImGui::GetWindowDrawList();
                         const auto first = draw->VtxBuffer.Size;
-                        draw->AddText(shownAt, palette().text, shown.c_str());
+                        const ImVec4 cellClip{-FLT_MAX, position.y, FLT_MAX,
+                                              position.y + dp(o.rowHeight) - ImGui::GetStyle().CellPadding.y};
+                        draw->AddText(nullptr, 0, shownAt, palette().text, shown.c_str(), nullptr, 0, &cellClip);
                         if (cell.style & 2)
                             for (int v = first; v < draw->VtxBuffer.Size; ++v)
                                 draw->VtxBuffer[v].pos.x +=
@@ -667,15 +691,15 @@ GridResult dataGrid(const char *id, GridState &s, GridModel &m, ImVec2 size, con
                                           palette().text, dp(1));
                         if (cell.style & 1)
                             ImGui::PopFont();
-                        if (ImGui::IsItemHovered() && ImGui::IsMouseDragging(0) && s.hasSelection) {
+                        if (s.selecting && !(s.current == address) &&
+                            ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem)) {
                             s.current = address;
                             result.selectionChanged = true;
                         }
                     }
                     if (ImGui::BeginPopupContextItem("##cellMenu")) {
-                        s.current = address;
                         if (!s.hasSelection || !s.selection().contains(address))
-                            s.anchor = address;
+                            s.anchor = s.current = address;
                         s.hasSelection = true;
                         ImGui::BeginDisabled(o.readOnly);
                         if (ImGui::MenuItem(tr("Insert row").c_str()))

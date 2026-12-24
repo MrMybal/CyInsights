@@ -1,6 +1,7 @@
 #include "cyui/modules/Commands.h"
 #include "cyui/detail/Json.h"
 #include "ModuleInternal.h"
+#include <unordered_map>
 #include <unordered_set>
 namespace cyui {
 namespace {
@@ -158,13 +159,32 @@ ItemId CommandRegistry::match(ImGuiKeyChord chord, const std::vector<std::string
     return id;
 }
 ItemId CommandRegistry::poll(const std::vector<std::string> &active) const {
-    std::unordered_set<ImGuiKeyChord> seen;
-    for (const auto &e : entries_)
-        if (e.chord && seen.insert(e.chord).second) {
-            auto id = match(e.chord, active, ImGui::GetIO().WantTextInput);
-            if (id && ImGui::Shortcut(e.chord, ImGuiInputFlags_RouteFocused))
-                return id;
-        }
+    // One pass keeps the best command of each chord (as match() picks it), in registration order.
+    struct Best {
+        ImGuiKeyChord chord;
+        int rank;
+        ItemId id;
+    };
+    std::vector<Best> best;
+    std::unordered_map<ImGuiKeyChord, std::size_t> at;
+    best.reserve(entries_.size());
+    at.reserve(entries_.size());
+    const bool typing = ImGui::GetIO().WantTextInput;
+    for (const auto &e : entries_) {
+        if (!e.chord || !e.command.enabled || (typing && !e.command.allowWhileTyping))
+            continue;
+        const auto rank = priority(e.command.context, active);
+        if (rank < 0)
+            continue;
+        const auto [slot, added] = at.try_emplace(e.chord, best.size());
+        if (added)
+            best.push_back({e.chord, rank, e.command.id});
+        else if (rank < best[slot->second].rank)
+            best[slot->second] = {e.chord, rank, e.command.id};
+    }
+    for (const auto &b : best)
+        if (ImGui::Shortcut(b.chord, ImGuiInputFlags_RouteFocused))
+            return b.id;
     return 0;
 }
 bool CommandRegistry::menuItem(ItemId id) const {
@@ -238,6 +258,8 @@ bool shortcutEditor(const char *id, ImGuiKeyChord &chord) {
         textDim("%s", tr("Press a shortcut; Escape cancels").c_str());
         if (ImGui::IsKeyPressed(ImGuiKey_Escape))
             ImGui::CloseCurrentPopup();
+        else if (ImGui::IsWindowAppearing())
+            ; // the Space or Enter that opened the capture is not the shortcut
         else if (ImGui::IsKeyPressed(ImGuiKey_Backspace)) {
             chord = 0;
             changed = true;

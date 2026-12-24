@@ -43,7 +43,7 @@ static char classifyWordSQL(Sci_PositionU start,
                             unsigned int actualState,
 							unsigned int prevState) {
 	char s[256];
-	bool wordIsNumber = isdigit(styler[start]) || (styler[start] == '.');
+	bool wordIsNumber = IsADigit(styler[start]) || (styler[start] == '.');
 
 	WordList &kwStatements          = *keywordlists[KW_MSSQL_STATEMENTS];
     WordList &kwDataTypes           = *keywordlists[KW_MSSQL_DATA_TYPES];

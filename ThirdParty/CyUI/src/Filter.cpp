@@ -13,6 +13,12 @@ std::string foldFilterText(std::string_view text) {
         return out;
     const auto *end = cursor + text.size();
     while (cursor < end) {
+        if (const auto c = static_cast<unsigned char>(*cursor); c < 0x80) {
+            if (c)
+                out += c >= 'A' && c <= 'Z' ? char(c + ('a' - 'A')) : char(c);
+            ++cursor;
+            continue;
+        }
         unsigned int cp = 0;
         const int used = ImTextCharFromUtf8(&cp, cursor, end);
         cursor += std::max(1, used);
@@ -71,8 +77,6 @@ std::string foldFilterText(std::string_view text) {
         if (folded)
             out += folded;
         else {
-            if (cp >= 'A' && cp <= 'Z')
-                cp += 'a' - 'A';
             char bytes[5]{};
             ImTextCharToUtf8(bytes, cp);
             out += bytes;
@@ -102,10 +106,24 @@ bool TextFilter::matches(std::string_view label, std::string_view keywords) cons
     compile();
     if (words_.empty())
         return true;
+    // Called per row and per frame. A word has no space, so it matches inside one part: the label,
+    // its translation or the keywords, each folded only once a word needs it.
     const std::string visible(label.substr(0, label.find("##")));
-    const auto text = foldFilterText(visible + " " + tr(visible.c_str()) + " " + std::string(keywords));
-    return std::all_of(words_.begin(), words_.end(),
-                       [&](const auto &word) { return text.find(word) != std::string::npos; });
+    std::string parts[3];
+    int ready = 0;
+    return std::all_of(words_.begin(), words_.end(), [&](const auto &word) {
+        for (int part = 0; part < 3; ++part) {
+            if (part == ready) {
+                parts[part] = part == 0   ? foldFilterText(visible)
+                              : part == 1 ? foldFilterText(keywords)
+                                          : foldFilterText(tr(visible.c_str()));
+                ++ready;
+            }
+            if (parts[part].find(word) != std::string::npos)
+                return true;
+        }
+        return false;
+    });
 }
 namespace {
 int resizeFilter(ImGuiInputTextCallbackData *data) {

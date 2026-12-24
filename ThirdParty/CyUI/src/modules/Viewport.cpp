@@ -115,7 +115,9 @@ Edit<Transform2D> transformGizmo(const char *id, TransformState &s, const Transf
         if (ImGui::GetActiveID() == item)
             ImGui::ClearActiveID();
     };
-    if (s.handle && (s.revision != o.revision || !o.enabled || ImGui::IsKeyPressed(ImGuiKey_Escape))) {
+    const bool dragged = detail::pointerDragged();
+    if (s.handle && (s.revision != o.revision || !o.enabled || detail::pointerLost() ||
+                     (!dragged && !ImGui::IsMouseDown(0)) || ImGui::IsKeyPressed(ImGuiKey_Escape))) {
         release();
         result.phase = EditPhase::cancel;
     }
@@ -171,7 +173,9 @@ Edit<Transform2D> transformGizmo(const char *id, TransformState &s, const Transf
         if (ImGui::IsMouseDown(0)) {
             const auto mouse = unproject(io.MousePos);
             s.preview = s.before;
-            if (s.handle == 1) {
+            if (!dragged) {
+                // Still a click: nothing moves yet.
+            } else if (s.handle == 1) {
                 s.preview.center.x += mouse.x - s.grab.x;
                 s.preview.center.y += mouse.y - s.grab.y;
             } else if (s.handle == 6) {
@@ -180,12 +184,16 @@ Edit<Transform2D> transformGizmo(const char *id, TransformState &s, const Transf
                 if (io.KeyCtrl)
                     s.preview.rotation = snapValue(s.preview.rotation, 3.141592653589793 / 12);
             } else {
-                const double dx = mouse.x - value.center.x, dy = mouse.y - value.center.y;
-                s.preview.size = {
-                    std::max(1e-6,
-                             std::abs(dx * std::cos(value.rotation) + dy * std::sin(value.rotation)) * 2),
-                    std::max(1e-6,
-                             std::abs(-dx * std::sin(value.rotation) + dy * std::cos(value.rotation)) * 2)};
+                // Distances from the centre along the box's axes; the size changes by what they grew
+                // since the click, so the corner keeps its place under the pointer.
+                const auto reach = [&](Point p) {
+                    const double dx = p.x - value.center.x, dy = p.y - value.center.y;
+                    return Point{std::abs(dx * std::cos(value.rotation) + dy * std::sin(value.rotation)),
+                                 std::abs(-dx * std::sin(value.rotation) + dy * std::cos(value.rotation))};
+                };
+                const auto now = reach(mouse), then = reach(s.grab);
+                s.preview.size = {std::max(1e-6, s.before.size.x + (now.x - then.x) * 2),
+                                  std::max(1e-6, s.before.size.y + (now.y - then.y) * 2)};
             }
             if (result.phase != EditPhase::begin && (io.MouseDelta.x || io.MouseDelta.y))
                 result = {EditPhase::update, s.preview};

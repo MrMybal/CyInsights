@@ -158,11 +158,17 @@ void DiffDocument::setUnified(const std::string &text, CodeLanguage language) {
     approximate_ = false;
     int oldLine = 0, newLine = 0;
     bool hunk = false;
-    const std::regex header(R"(^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@)");
+    int oldLeft = 0, newLeft = 0; // lines the current hunk still owes according to its header
+    const std::regex header(R"(^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@)");
+    const auto count = [](const std::string &digits) {
+        int value = digits.empty() ? 1 : 0;
+        std::from_chars(digits.data(), digits.data() + digits.size(), value);
+        return value;
+    };
     for (const auto &line : linesOf(text)) {
         std::smatch match;
         if (std::regex_search(line, match, header)) {
-            const auto oldNumber = match[1].str(), newNumber = match[2].str();
+            const auto oldNumber = match[1].str(), newNumber = match[3].str();
             const auto oldResult =
                            std::from_chars(oldNumber.data(), oldNumber.data() + oldNumber.size(), oldLine),
                        newResult =
@@ -174,15 +180,28 @@ void DiffDocument::setUnified(const std::string &text, CodeLanguage language) {
                 continue;
             }
             hunk = true;
+            oldLeft = count(match[2].str());
+            newLeft = count(match[4].str());
             rows_.push_back(rowOf(DiffKind::hunk, line, 0, 0));
-        } else if (hunk && !line.empty() && line[0] == '-')
+            continue;
+        }
+        // Past the counted lines, "--- " opens the next file and "-- " signs a mail. Other
+        // extra lines keep their meaning: hand-made patches often carry wrong counts.
+        if (oldLeft <= 0 && newLeft <= 0 && (line.rfind("--- ", 0) == 0 || line == "-- "))
+            hunk = false;
+        if (hunk && !line.empty() && line[0] == '-') {
             rows_.push_back(rowOf(DiffKind::removed, line.substr(1), oldLine++, 0));
-        else if (hunk && !line.empty() && line[0] == '+')
+            --oldLeft;
+        } else if (hunk && !line.empty() && line[0] == '+') {
             rows_.push_back(rowOf(DiffKind::added, line.substr(1), 0, newLine++));
-        else if (hunk && !line.empty() && line[0] == ' ')
-            rows_.push_back(rowOf(DiffKind::context, line.substr(1), oldLine++, newLine++));
-        else {
-            if (line.rfind("diff ", 0) == 0 || line.rfind("--- ", 0) == 0)
+            --newLeft;
+        } else if (hunk && (line.empty() ? oldLeft > 0 && newLeft > 0 : line[0] == ' ')) {
+            // Mail clients and editors strip the lone space of a blank context line.
+            rows_.push_back(rowOf(DiffKind::context, line.empty() ? line : line.substr(1), oldLine++, newLine++));
+            --oldLeft;
+            --newLeft;
+        } else {
+            if (line.rfind("diff ", 0) == 0)
                 hunk = false;
             rows_.push_back(rowOf(DiffKind::notice, line, 0, 0));
         }
@@ -203,6 +222,8 @@ void DiffDocument::prepare(CodeLanguage language) {
         if (r.kind == DiffKind::hunk || (changed && !changing))
             hunks_.push_back(int(i));
         changing = changed || r.kind == DiffKind::hunk;
+        if (r.code.text.find('\t') != std::string::npos)
+            r.source = r.code.text;
         if (r.oldLine) {
             oldIndex[i] = oldCount++;
             oldText += r.code.text + '\n';
@@ -287,7 +308,7 @@ DiffResult diffViewer(const char *id, DiffState &state, const DiffDocument &doc,
         size.y = std::max(dp(1.f), size.y - ImGui::GetFrameHeightWithSpacing());
     ScopedFont font(monoFont());
     state.textScale = detail::codeTextScale(state.textScale);
-    const float pendingHeight = ImGui::GetTextLineHeightWithSpacing() * state.textScale;
+    const float pendingHeight = ImGui::GetTextLineHeight() * state.textScale;
     const auto count = static_cast<int>(state.split ? doc.pairs().size() : doc.rows().size());
     auto *storage = ImGui::GetStateStorage();
     const auto scrollKey = ImGui::GetID("##diff-last-scroll"),
@@ -359,11 +380,13 @@ DiffResult diffViewer(const char *id, DiffState &state, const DiffDocument &doc,
                                      {a.x + gutter + right - scrollX, b.y}, alpha(tint, .25f));
                 }
                 char number[64];
+                const auto shown = [](int line) { return line ? std::to_string(line) : std::string(); };
                 if (side < 0)
-                    std::snprintf(number, sizeof(number), "%5d %5d", row.oldLine, row.newLine);
+                    std::snprintf(number, sizeof(number), "%5s %5s", shown(row.oldLine).c_str(),
+                                  shown(row.newLine).c_str());
                 else
-                    std::snprintf(number, sizeof(number), "%6d",
-                                  side == 0 ? row.oldLine : row.newLine);
+                    std::snprintf(number, sizeof(number), "%6s",
+                                  shown(side == 0 ? row.oldLine : row.newLine).c_str());
                 if (row.kind == DiffKind::notice)
                     d->AddText({a.x + gutter - scrollX, a.y}, p.textDim,
                                tr(row.code.text.c_str()).c_str());
@@ -372,7 +395,7 @@ DiffResult diffViewer(const char *id, DiffState &state, const DiffDocument &doc,
                 d->PopClipRect();
                 d->AddText({a.x + dp(4.f), a.y}, p.textFaint, number);
                 if (!state.query.empty() && row.code.text.find(state.query) != std::string::npos)
-                    d->AddRect(a, b, p.warning, 0, 0, dp(1.f));
+                    detail::strokeRect(d, a, b, p.warning, 0, dp(1.f));
                 d->PopClipRect();
                 ImGui::SetCursorScreenPos(a);
                 ImGui::PushID(side);
@@ -383,7 +406,7 @@ DiffResult diffViewer(const char *id, DiffState &state, const DiffDocument &doc,
                 }
                 if (ImGui::BeginPopupContextItem()) {
                     if (ImGui::MenuItem(trLabel("Copy line").c_str()))
-                        ImGui::SetClipboardText(row.code.text.c_str());
+                        ImGui::SetClipboardText((row.source.empty() ? row.code.text : row.source).c_str());
                     ImGui::EndPopup();
                 }
                 ImGui::PopID();

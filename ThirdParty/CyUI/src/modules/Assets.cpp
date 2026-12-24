@@ -11,11 +11,13 @@ AssetResult assetBrowser(const char *id, AssetState &s, ArrayView<AssetItem> ite
     ImGui::Checkbox(trLabel("Grid").c_str(), &s.grid);
     ImGui::SameLine();
     if (ghostButton(trLabel("Up").c_str())) {
+        ItemId parent = 0; // a folder removed meanwhile leads back to the root
         for (std::size_t i = 0; i < items.count; ++i)
             if (items[i].id == s.folder) {
-                s.folder = items[i].parent;
+                parent = items[i].parent;
                 break;
             }
+        s.folder = parent;
     }
     if (size.y > 0)
         size.y = std::max(dp(1), size.y - ImGui::GetFrameHeightWithSpacing());
@@ -68,6 +70,10 @@ AssetResult assetBrowser(const char *id, AssetState &s, ArrayView<AssetItem> ite
                     if (item.folder) {
                         s.folder = item.id;
                         s.selection.clear();
+                        if (!s.query.empty()) { // leave the search results to show the folder
+                            s.query.clear();
+                            result.queryChanged = true;
+                        }
                     } else {
                         result.id = item.id;
                         result.action = AssetAction::open;

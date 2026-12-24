@@ -1,11 +1,11 @@
 #include "cyui/modules/OfficeIO.h"
 #include "../../third_party/pugixml/pugixml.hpp"
+#include "imgui_internal.h"
 #include <sstream>
 #include <unordered_map>
-#include <set>
-#include <regex>
 #include <charconv>
-#include <iomanip>
+#include <map>
+#include <set>
 
 namespace cyui {
 namespace {
@@ -63,7 +63,7 @@ void validateXML(pugi::xml_document &doc, const Bytes &bytes, const OfficeOption
     while (!stack.empty()) {
         auto item = stack.back();
         stack.pop_back();
-        if (++count > 1000000 || item.second > 128)
+        if (++count > std::max<std::size_t>(1000000, bytes.size() / 8) || item.second > 128)
             throw std::length_error("Office XML node/depth limit");
         if (item.first.type() == pugi::node_doctype)
             throw std::invalid_argument("Office XML DTD is unsupported");
@@ -74,6 +74,36 @@ void validateXML(pugi::xml_document &doc, const Bytes &bytes, const OfficeOption
 Bytes encoded(const std::string &s) {
     return Bytes(s.begin(), s.end());
 }
+// Characters XML 1.0 cannot hold.
+bool controlCharacter(char c) {
+    return static_cast<unsigned char>(c) < 32 && c != '\t' && c != '\n' && c != '\r';
+}
+std::string clean(std::string s) {
+    s.erase(std::remove_if(s.begin(), s.end(), controlCharacter), s.end());
+    return s;
+}
+// CR and CRLF line endings become the line feed every reader returns.
+std::string lines(const std::string &s) {
+    std::string out;
+    for (std::size_t i = 0; i < s.size(); ++i)
+        if (s[i] != '\r')
+            out += s[i];
+        else if (i + 1 >= s.size() || s[i + 1] != '\n')
+            out += '\n';
+    return out;
+}
+// The shortest text that reads back as the same value, without an exponent where XML schemas want none.
+std::string number(double n) {
+    char buffer[64];
+    const auto end = std::abs(n) < 1e15 && n == std::trunc(n)
+                         ? std::to_chars(buffer, buffer + sizeof(buffer), n, std::chars_format::fixed)
+                         : std::to_chars(buffer, buffer + sizeof(buffer), n);
+    return {buffer, end.ptr};
+}
+std::string number(float n) {
+    char buffer[128];
+    return {buffer, std::to_chars(buffer, buffer + sizeof(buffer), n, std::chars_format::fixed).ptr};
+}
 Bytes xmlBytes(const pugi::xml_document &doc) {
     std::ostringstream out;
     doc.save(out, "", pugi::format_raw, pugi::encoding_utf8);
@@ -83,19 +113,20 @@ void set(Node n, const char *key, const std::string &value) {
     auto a = n.attribute(key);
     if (!a)
         a = n.append_attribute(key);
-    a.set_value(value.c_str());
+    a.set_value(clean(value).c_str());
 }
 void set(Node n, const char *key, double value) {
-    std::ostringstream s;
-    s.imbue(std::locale::classic());
-    s << std::setprecision(12) << value;
-    set(n, key, s.str());
+    set(n, key, number(value));
 }
 Node add(Node n, const char *name, const std::string &value = "") {
     auto c = n.append_child(name);
     if (!value.empty())
-        c.text().set(value.c_str());
+        c.text().set(clean(value).c_str());
     return c;
+}
+void addText(Node n, const std::string &value) {
+    if (!value.empty())
+        n.append_child(pugi::node_pcdata).set_value(clean(value).c_str());
 }
 double decimal(const std::string &s, double fallback = 0) {
     if (s.empty())
@@ -133,17 +164,105 @@ float length(const std::string &s, float fallback = 0) {
         n *= 25.4f / 72;
     return n;
 }
+float points(const std::string &s) {
+    return s.find("pt") != std::string::npos ? float(decimal(s)) : length(s) * 72 / 25.4f;
+}
 std::string mm(float n) {
-    std::ostringstream out;
-    out.imbue(std::locale::classic());
-    out << n << "mm";
-    return out.str();
+    return number(n) + "mm";
 }
 std::string pt(float n) {
-    std::ostringstream out;
-    out.imbue(std::locale::classic());
-    out << n << "pt";
-    return out.str();
+    return number(n) + "pt";
+}
+// Files from other applications may exceed the limits of the native document: keep the nearest value.
+float within(double value, double low, double high) {
+    return float(std::clamp(value, low, high));
+}
+float imageSize(double value, float fallback) {
+    return value > 0 ? within(value, .01, 10000) : fallback;
+}
+int headingLevel(double level) {
+    return int(std::clamp(level, 1., 9.));
+}
+void fitParagraph(RichParagraphStyle &p) {
+    p.points = within(p.points, 4, 144);
+    p.lineSpacing = within(p.lineSpacing, .5, 5);
+    p.before = within(p.before, 0, 10000);
+    p.after = within(p.after, 0, 10000);
+    p.indent = within(p.indent, -2000, 2000);
+}
+void fitPage(RichPageSettings &p) {
+    p.widthMM = within(p.widthMM, 50, 2000);
+    p.heightMM = within(p.heightMM, 50, 2000);
+    const auto margins = [](float &first, float &last, float size) {
+        first = std::abs(first); // a negative Word margin only means that the header may overlap the text
+        last = std::abs(last);
+        if (first + last > size - 10)
+            first = last = std::min(20.f, (size - 10) / 2);
+    };
+    margins(p.leftMM, p.rightMM, p.widthMM);
+    margins(p.topMM, p.bottomMM, p.heightMM);
+}
+// Repeated cells and shared strings multiply text: refuse what no grid can hold before copying it.
+constexpr std::size_t totalText = 128 * 1024 * 1024; // of all the grids of a file
+struct TextBudget {
+    std::size_t limit = 32 * 1024 * 1024, used = 0;
+    void add(std::size_t bytes, std::size_t count = 1) {
+        if (bytes && count > (limit - used) / bytes)
+            throw std::length_error("Office text limit");
+        used += bytes * count;
+    }
+};
+RichBlock pageBreak() {
+    RichBlock block;
+    block.kind = RichBlockKind::pageBreak;
+    return block;
+}
+void append(std::vector<DocumentInline> &runs, const std::string &text, const std::string &link,
+            unsigned style) {
+    const auto kind = link.empty() ? DocumentInlineKind::text : DocumentInlineKind::link;
+    if (!runs.empty() && runs.back().kind == kind && runs.back().target == link &&
+        runs.back().style == style && text != "\f" && runs.back().text != "\f")
+        runs.back().text += text;
+    else
+        runs.push_back({kind, text, link, false, style});
+}
+// Strings of a worksheet write characters XML cannot hold as _xHHHH_.
+bool sheetEscape(const std::string &s, std::size_t at, unsigned &code) {
+    if (at + 7 > s.size() || s[at] != '_' || s[at + 1] != 'x' || s[at + 6] != '_')
+        return false;
+    const auto parsed = std::from_chars(s.data() + at + 2, s.data() + at + 6, code, 16);
+    return parsed.ec == std::errc{} && parsed.ptr == s.data() + at + 6;
+}
+std::string sheetEncode(const std::string &s) {
+    std::string out;
+    unsigned code = 0;
+    for (std::size_t i = 0; i < s.size(); ++i) {
+        const auto c = static_cast<unsigned char>(s[i]);
+        if (controlCharacter(s[i]) || c == '\r') {
+            out += c < 16 ? "_x000" : "_x001";
+            out += "0123456789ABCDEF"[c % 16];
+            out += '_';
+        } else if (sheetEscape(s, i, code))
+            out += "_x005F_";
+        else
+            out += s[i];
+    }
+    return out;
+}
+std::string sheetDecode(const std::string &s) {
+    if (s.find("_x") == std::string::npos)
+        return s;
+    std::string out;
+    unsigned code = 0;
+    for (std::size_t i = 0; i < s.size(); ++i)
+        if (sheetEscape(s, i, code) && code && (code < 0xD800 || code > 0xDFFF)) {
+            char utf8[5];
+            ImTextCharToUtf8(utf8, code);
+            out += utf8;
+            i += 6;
+        } else
+            out += s[i];
+    return out;
 }
 bool wordField(const std::string &instruction, const std::string &expected) {
     auto first = instruction.find_first_not_of(" \t\r\n");
@@ -180,6 +299,35 @@ std::string textContent(Node n) {
     for (auto c : n.children())
         out += textContent(c);
     return out;
+}
+// The text of a shared or inline string, without its phonetic guide.
+std::string sheetString(Node n) {
+    std::string out;
+    for (auto c : n.children()) {
+        const auto name = local(c.name());
+        if (name == "t")
+            out += sheetDecode(textContent(c));
+        else if (name == "r")
+            out += sheetString(c);
+    }
+    return out;
+}
+std::string sheetNumber(const std::string &s) {
+    double n = 0;
+    const auto parsed = std::from_chars(s.data(), s.data() + s.size(), n);
+    return parsed.ec == std::errc{} && parsed.ptr == s.data() + s.size() && std::isfinite(n) ? number(n) : s;
+}
+// Worksheet files separate arguments with commas only.
+std::string sheetFormula(std::string s) {
+    char quote = 0;
+    for (auto &c : s)
+        if (quote)
+            quote = c == quote ? 0 : quote;
+        else if (c == '"' || c == '\'')
+            quote = c;
+        else if (c == ';')
+            c = ',';
+    return s;
 }
 Files loadFiles(ArrayView<unsigned char> data, OfficeFormat format, const OfficeOptions &o) {
     Files files;
@@ -426,8 +574,10 @@ std::string wordPlain(Node root) {
         }
         if (name == "tab")
             out += '\t';
-        if (name == "br")
+        if (name == "br" || name == "cr")
             out += '\n';
+        if (name == "noBreakHyphen")
+            out += "\u2011";
         if (name == "p" && !out.empty() && out.back() != '\n')
             out += '\n';
         for (auto c : n.children())
@@ -447,10 +597,17 @@ void wordRuns(Node n, std::vector<DocumentInline> &runs, const std::unordered_ma
         if (i != rels.end())
             link = i->second.target;
     }
-    if (name == "t" || name == "tab" || name == "br") {
-        auto value = name == "t" ? textContent(n) : name == "tab" ? "\t" : "\n";
-        runs.push_back(
-            {link.empty() ? DocumentInlineKind::text : DocumentInlineKind::link, value, link, false, style});
+    if (name == "t" || name == "tab" || name == "br" || name == "cr" || name == "noBreakHyphen") {
+        std::string value = "\n";
+        if (name == "t")
+            value = textContent(n);
+        else if (name == "tab")
+            value = "\t";
+        else if (name == "noBreakHyphen")
+            value = "\u2011";
+        else if (attr(n, "type") == "page")
+            value = "\f"; // XML text cannot contain this one: it marks a page break
+        append(runs, value, link, style);
         return;
     }
     if (name == "instrText" || name == "del" || name == "drawing" || name == "pPr")
@@ -459,7 +616,8 @@ void wordRuns(Node n, std::vector<DocumentInline> &runs, const std::unordered_ma
         if (c.type() == pugi::node_element)
             wordRuns(c, runs, rels, style, link);
 }
-void wordText(Node parent, const std::string &value) {
+void wordText(Node parent, const std::string &text) {
+    const auto value = lines(text);
     std::size_t start = 0;
     for (std::size_t at = 0; at <= value.size(); ++at) {
         if (at == value.size() || value[at] == '\n' || value[at] == '\t') {
@@ -513,29 +671,19 @@ void wordFields(Node p, const std::string &text) {
         at = found + (found == page ? 6 : 7);
     }
 }
-void odfFields(Node p, const std::string &text) {
-    std::size_t at = 0;
-    while (at < text.size()) {
-        auto page = text.find("{page}", at), pages = text.find("{pages}", at);
-        auto found = std::min(page, pages);
-        if (found == std::string::npos) {
-            p.append_child(pugi::node_pcdata).set_value(text.substr(at).c_str());
-            break;
-        }
-        p.append_child(pugi::node_pcdata).set_value(text.substr(at, found - at).c_str());
-        auto field = add(p, found == page ? "text:page-number" : "text:page-count", "1");
-        if (found == page)
-            set(field, "text:select-page", "current");
-        at = found + (found == page ? 6 : 7);
-    }
-}
+// Everything a style leaves out comes from its parent, then from the default style.
 struct OdfStyle {
-    unsigned bits = 0;
+    unsigned bits = 0, knownBits = 0;
     RichParagraphStyle paragraph;
-    bool hasSize = false, breakBefore = false;
+    bool hasSize = false, hasAlignment = false, hasLine = false, hasBefore = false, hasAfter = false,
+         hasIndent = false, hasBreak = false, breakBefore = false;
+    float relativeSize = 0;
     std::string parent;
     std::string numberStyle;
     int decimals = -1;
+    OdfStyle() {
+        paragraph.after = 0;
+    }
 };
 using OdfStyles = std::unordered_map<std::string, OdfStyle>;
 void collectODFStyles(Node root, OdfStyles &styles) {
@@ -546,29 +694,49 @@ void collectODFStyles(Node root, OdfStyles &styles) {
             style.parent = attr(n, "parent-style-name");
             style.numberStyle = attr(n, "data-style-name");
             auto t = child(n, "text-properties");
-            if (attr(t, "font-weight") == "bold")
-                style.bits |= documentBold;
-            if (attr(t, "font-style") == "italic")
-                style.bits |= documentItalic;
-            if (!attr(t, "text-underline-style").empty() && attr(t, "text-underline-style") != "none")
-                style.bits |= documentUnderline;
-            if (!attr(t, "text-line-through-style").empty() && attr(t, "text-line-through-style") != "none")
-                style.bits |= documentStrike;
-            if (!attr(t, "font-size").empty()) {
-                style.paragraph.points = float(decimal(attr(t, "font-size"), 11));
+            const auto emphasis = [&](unsigned bit, const std::string &value, bool on) {
+                if (value.empty())
+                    return;
+                style.knownBits |= bit;
+                if (on)
+                    style.bits |= bit;
+            };
+            const auto weight = attr(t, "font-weight"), slant = attr(t, "font-style"),
+                       under = attr(t, "text-underline-style"), strike = attr(t, "text-line-through-style");
+            emphasis(documentBold, weight, weight == "bold" || decimal(weight) >= 600);
+            emphasis(documentItalic, slant, slant == "italic");
+            emphasis(documentUnderline, under, under != "none");
+            emphasis(documentStrike, strike, strike != "none");
+            const auto size = attr(t, "font-size");
+            if (size.find('%') != std::string::npos)
+                style.relativeSize = float(decimal(size, 100) / 100);
+            else if (!size.empty()) {
+                style.paragraph.points = points(size);
                 style.hasSize = true;
             }
             auto p = child(n, "paragraph-properties");
-            style.breakBefore = attr(p, "break-before") == "page";
-            auto a = attr(p, "text-align");
+            const auto value = [&](const char *key, bool &has) {
+                auto found = attr(p, key);
+                has = !found.empty() && found.find('%') == std::string::npos;
+                return found;
+            };
+            const auto brk = value("break-before", style.hasBreak);
+            style.breakBefore = brk == "page";
+            const auto a = attr(child(n, "table-cell-properties"), "text-align-source") == "value-type"
+                               ? std::string()
+                               : value("text-align", style.hasAlignment);
             style.paragraph.alignment = a == "center"                ? GridAlignment::center
                                         : a == "right" || a == "end" ? GridAlignment::right
                                                                      : GridAlignment::left;
-            style.paragraph.before = length(attr(p, "margin-top")) * 72 / 25.4f;
-            style.paragraph.after = length(attr(p, "margin-bottom")) * 72 / 25.4f;
-            style.paragraph.indent = length(attr(p, "margin-left"));
-            if (attr(p, "line-height").find('%') != std::string::npos)
-                style.paragraph.lineSpacing = float(decimal(attr(p, "line-height"), 120) / 100);
+            const auto before = value("margin-top", style.hasBefore),
+                       after = value("margin-bottom", style.hasAfter),
+                       indent = value("margin-left", style.hasIndent), line = attr(p, "line-height");
+            style.paragraph.before = style.hasBefore ? points(before) : 0;
+            style.paragraph.after = style.hasAfter ? points(after) : 0;
+            style.paragraph.indent = style.hasIndent ? length(indent) : 0;
+            style.hasLine = line.find('%') != std::string::npos;
+            if (style.hasLine)
+                style.paragraph.lineSpacing = float(decimal(line, 120) / 100);
             styles[attr(n, "name", name == "default-style" ? "__default_" + attr(n, "family") : "")] = style;
         }
         if (name == "number-style") {
@@ -579,21 +747,37 @@ void collectODFStyles(Node root, OdfStyles &styles) {
         collectODFStyles(n, styles);
     }
 }
-OdfStyle resolvedStyle(const OdfStyles &styles, const std::string &name, unsigned depth = 0) {
+OdfStyle resolvedStyle(const OdfStyles &styles, const std::string &name, const OdfStyle &base = {},
+                       unsigned depth = 0) {
     if (depth > 32)
         throw std::invalid_argument("Cyclic/deep ODF style hierarchy");
     auto i = styles.find(name);
     if (i == styles.end())
-        return {};
+        return base;
     auto value = i->second;
-    if (!value.parent.empty()) {
-        auto parent = resolvedStyle(styles, value.parent, depth + 1);
-        value.bits |= parent.bits;
-        if (!value.hasSize)
-            value.paragraph.points = parent.paragraph.points;
-        if (value.decimals < 0)
-            value.decimals = parent.decimals;
-    }
+    const auto parent =
+        value.parent.empty() ? base : resolvedStyle(styles, value.parent, base, depth + 1);
+    const auto inherit = [&](bool &has, bool parentHas, auto &field, const auto &inherited) {
+        if (!has) {
+            field = inherited;
+            has = parentHas;
+        }
+    };
+    auto &p = value.paragraph;
+    const auto &q = parent.paragraph;
+    value.bits |= parent.bits & ~value.knownBits;
+    value.knownBits |= parent.knownBits;
+    inherit(value.hasSize, parent.hasSize, p.points, q.points);
+    if (value.relativeSize > 0)
+        p.points *= value.relativeSize;
+    inherit(value.hasAlignment, parent.hasAlignment, p.alignment, q.alignment);
+    inherit(value.hasLine, parent.hasLine, p.lineSpacing, q.lineSpacing);
+    inherit(value.hasBefore, parent.hasBefore, p.before, q.before);
+    inherit(value.hasAfter, parent.hasAfter, p.after, q.after);
+    inherit(value.hasIndent, parent.hasIndent, p.indent, q.indent);
+    inherit(value.hasBreak, parent.hasBreak, value.breakBefore, parent.breakBefore);
+    if (value.decimals < 0)
+        value.decimals = parent.decimals;
     auto number = styles.find("__number_" + value.numberStyle);
     if (number != styles.end())
         value.decimals = number->second.decimals;
@@ -603,14 +787,15 @@ void odfRuns(Node n, std::vector<DocumentInline> &runs, const OdfStyles &styles,
              std::string link = "") {
     auto name = local(n.name());
     auto style = attr(n, "style-name");
-    if (!style.empty())
-        flags |= resolvedStyle(styles, style).bits;
+    if (!style.empty()) {
+        const auto resolved = resolvedStyle(styles, style);
+        flags = (flags & ~resolved.knownBits) | resolved.bits;
+    }
     if (name == "a")
         link = attr(n, "href");
     if (n.type() == pugi::node_pcdata || n.type() == pugi::node_cdata || name == "s" || name == "tab" ||
         name == "line-break") {
-        runs.push_back({link.empty() ? DocumentInlineKind::text : DocumentInlineKind::link, textContent(n),
-                        link, false, flags});
+        append(runs, textContent(n), link, flags);
         return;
     }
     if (name == "frame" || name == "image" || name == "annotation")
@@ -618,13 +803,36 @@ void odfRuns(Node n, std::vector<DocumentInline> &runs, const OdfStyles &styles,
     for (auto c : n.children())
         odfRuns(c, runs, styles, flags, link);
 }
-void odfText(Node parent, const std::string &text) {
+// Cells, headers and footers hold paragraphs: one line each. Blanks between the elements are only layout.
+void odfLines(Node parent, std::vector<DocumentInline> &runs, const OdfStyles &styles, bool &first) {
+    for (auto n : parent.children()) {
+        const auto name = local(n.name());
+        if (name == "p" || name == "h") {
+            if (!first)
+                append(runs, "\n", "", 0);
+            first = false;
+            odfRuns(n, runs, styles);
+        } else if (n.type() == pugi::node_element && name != "annotation" && name != "frame")
+            odfLines(n, runs, styles, first); // lists, sections and nested tables
+    }
+}
+std::string odfPlain(Node parent) {
+    std::string out;
+    bool first = true;
+    for (auto n : parent.children())
+        if (local(n.name()) == "p" || local(n.name()) == "h") {
+            out += (first ? "" : "\n") + textContent(n);
+            first = false;
+        }
+    return out;
+}
+void odfText(Node parent, const std::string &source) {
+    const auto text = lines(source);
     std::size_t at = 0, start = 0;
     while (at < text.size()) {
         char c = text[at];
         if (c == '\n' || c == '\t' || c == ' ') {
-            if (at > start)
-                parent.append_child(pugi::node_pcdata).set_value(text.substr(start, at - start).c_str());
+            addText(parent, text.substr(start, at - start));
             if (c == '\n')
                 add(parent, "text:line-break");
             else if (c == '\t')
@@ -642,8 +850,21 @@ void odfText(Node parent, const std::string &text) {
         }
         ++at;
     }
-    if (start < text.size())
-        parent.append_child(pugi::node_pcdata).set_value(text.substr(start).c_str());
+    addText(parent, text.substr(start));
+}
+void odfFields(Node p, const std::string &text) {
+    std::size_t at = 0;
+    while (at < text.size()) {
+        auto page = text.find("{page}", at), pages = text.find("{pages}", at);
+        auto found = std::min(page, pages);
+        odfText(p, text.substr(at, found - at));
+        if (found == std::string::npos)
+            break;
+        auto field = add(p, found == page ? "text:page-number" : "text:page-count", "1");
+        if (found == page)
+            set(field, "text:select-page", "current");
+        at = found + (found == page ? 6 : 7);
+    }
 }
 void odfRun(Node parent, const DocumentInline &run, Node styles, std::size_t &id) {
     if (!run.target.empty()) {
@@ -692,13 +913,24 @@ void odfManifest(std::vector<DocumentAsset> &files, const std::string &mimetype)
     files.insert(files.begin(), {"mimetype", encoded(mimetype)});
     files.push_back({"META-INF/manifest.xml", xmlBytes(manifest)});
 }
+void controlWarning(const std::string &text, std::vector<OfficeIssue> &issues, const OfficeOptions &o) {
+    if (std::any_of(text.begin(), text.end(), controlCharacter))
+        issue(issues, o, "content", "control-characters",
+              "Control characters cannot be stored in this format and are omitted.");
+}
 void documentWarnings(const RichDocumentData &d, std::vector<OfficeIssue> &issues, const OfficeOptions &o) {
-    for (const auto &b : d.blocks)
-        for (const auto &r : b.runs)
+    for (const auto &b : d.blocks) {
+        for (const auto &r : b.runs) {
+            controlWarning(r.text, issues, o);
             if (r.style & (documentSpoiler | documentKeyboard | documentMono))
                 issue(issues, o, "content", "native-text-style",
                       "Spoiler, keyboard and code presentation is exported as visible text with common "
                       "emphasis only.");
+        }
+        if (b.kind == RichBlockKind::table)
+            for (const auto &c : b.table.cells())
+                controlWarning(c.text, issues, o);
+    }
 }
 } // namespace
 
@@ -733,6 +965,12 @@ OfficeDocument readOfficeDocument(ArrayView<unsigned char> bytes, OfficeFormat f
     checkParts(files, result.issues, o);
     auto &out = result.document;
     std::size_t documentCells = 0;
+    TextBudget documentText{totalText};
+    std::set<std::string> packed;
+    const auto pack = [&](const std::string &path) {
+        if (packed.insert(path).second)
+            out.assets.push_back({path, files[path]});
+    };
     if (format == OfficeFormat::docx) {
         auto main = officeMain(files, false, o);
         pugi::xml_document xml;
@@ -753,6 +991,10 @@ OfficeDocument readOfficeDocument(ArrayView<unsigned char> bytes, OfficeFormat f
         for (auto n : body.children()) {
             const auto name = local(n.name());
             if (name == "p") {
+                auto pr = child(n, "pPr");
+                const auto before = child(pr, "pageBreakBefore");
+                if (before && attr(before, "val") != "0" && attr(before, "val") != "false")
+                    out.blocks.push_back(pageBreak());
                 auto drawing = descendant(n, "blip");
                 if (drawing) {
                     auto rel = rels.find(attr(drawing, "embed"));
@@ -765,9 +1007,9 @@ OfficeDocument readOfficeDocument(ArrayView<unsigned char> bytes, OfficeFormat f
                             image.caption =
                                 attr(descendant(n, "docPr"), "descr", attr(descendant(n, "docPr"), "name"));
                             auto extent = descendant(n, "extent");
-                            image.imageWidthMM = float(decimal(attr(extent, "cx"), 3600000) / 36000);
-                            image.imageHeightMM = float(decimal(attr(extent, "cy"), 2340000) / 36000);
-                            out.assets.push_back({path, files[path]});
+                            image.imageWidthMM = imageSize(decimal(attr(extent, "cx")) / 36000, 100);
+                            image.imageHeightMM = imageSize(decimal(attr(extent, "cy")) / 36000, 65);
+                            pack(path);
                             out.blocks.push_back(std::move(image));
                         }
                     } else
@@ -775,18 +1017,13 @@ OfficeDocument readOfficeDocument(ArrayView<unsigned char> bytes, OfficeFormat f
                               "An external or missing image is not loaded.");
                 }
                 RichBlock block;
-                auto pr = child(n, "pPr");
-                if (child(pr, "pageBreakBefore")) {
-                    RichBlock page;
-                    page.kind = RichBlockKind::pageBreak;
-                    out.blocks.push_back(page);
-                }
                 const auto style = attr(child(pr, "pStyle"), "val");
                 if (child(pr, "outlineLvl")) {
-                    block.paragraph.heading = int(integer(attr(child(pr, "outlineLvl"), "val"), 8, 0)) + 1;
+                    const auto level = decimal(attr(child(pr, "outlineLvl"), "val"));
+                    block.paragraph.heading = level > 8 ? 0 : headingLevel(level + 1); // 9 is body text
                 }
                 if (style.find("Heading") == 0) {
-                    block.paragraph.heading = std::clamp(int(decimal(style.substr(7), 1)), 1, 6);
+                    block.paragraph.heading = headingLevel(decimal(style.substr(7), 1));
                     block.paragraph.points = block.paragraph.heading == 1 ? 24.f : 18.f;
                 }
                 const auto jc = attr(child(pr, "jc"), "val");
@@ -805,8 +1042,21 @@ OfficeDocument readOfficeDocument(ArrayView<unsigned char> bytes, OfficeFormat f
                 auto rpr = descendant(n, "rPr");
                 if (!attr(child(rpr, "sz"), "val").empty())
                     block.paragraph.points = float(decimal(attr(child(rpr, "sz"), "val"), 22) / 2);
-                wordRuns(n, block.runs, rels);
-                if (!block.runs.empty() || !drawing)
+                fitParagraph(block.paragraph);
+                std::vector<DocumentInline> runs;
+                wordRuns(n, runs, rels);
+                const bool blank = runs.empty() && !drawing;
+                for (auto &run : runs) {
+                    if (run.text != "\f") {
+                        block.runs.push_back(std::move(run));
+                        continue;
+                    }
+                    if (!block.runs.empty())
+                        out.blocks.push_back(block);
+                    block.runs.clear();
+                    out.blocks.push_back(pageBreak());
+                }
+                if (blank || !block.runs.empty())
                     out.blocks.push_back(std::move(block));
                 if (child(pr, "numPr"))
                     issue(result.issues, o, main, "list-numbering",
@@ -814,11 +1064,6 @@ OfficeDocument readOfficeDocument(ArrayView<unsigned char> bytes, OfficeFormat f
                 if (descendant(n, "ins") || descendant(n, "del"))
                     issue(result.issues, o, main, "tracked-changes",
                           "Visible current text is imported; revision history is omitted.");
-                if (descendant(n, "br") && attr(descendant(n, "br"), "type") == "page") {
-                    RichBlock page;
-                    page.kind = RichBlockKind::pageBreak;
-                    out.blocks.push_back(page);
-                }
             } else if (name == "tbl") {
                 RichBlock block;
                 block.kind = RichBlockKind::table;
@@ -838,8 +1083,9 @@ OfficeDocument readOfficeDocument(ArrayView<unsigned char> bytes, OfficeFormat f
                                         if (!first)
                                             cell.text += '\n';
                                         for (const auto &r : runs) {
-                                            cell.text += r.text;
-                                            cell.style |= r.style;
+                                            if (r.text != "\f")
+                                                cell.text += r.text;
+                                            cell.style |= r.style & 15;
                                         }
                                         first = false;
                                     }
@@ -916,6 +1162,9 @@ OfficeDocument readOfficeDocument(ArrayView<unsigned char> bytes, OfficeFormat f
             for (auto n : parent.children()) {
                 const auto name = local(n.name());
                 if (name == "p" || name == "h") {
+                    const auto style = resolvedStyle(styles, attr(n, "style-name"), defaultStyle);
+                    if (style.breakBefore)
+                        out.blocks.push_back(pageBreak());
                     auto frames = descendant(n, "frame");
                     if (frames) {
                         auto image = child(frames, "image");
@@ -925,49 +1174,46 @@ OfficeDocument readOfficeDocument(ArrayView<unsigned char> bytes, OfficeFormat f
                             b.kind = RichBlockKind::image;
                             b.image = path;
                             b.caption = attr(frames, "name");
-                            b.imageWidthMM = length(attr(frames, "width"), 100);
-                            b.imageHeightMM = length(attr(frames, "height"), 65);
-                            out.assets.push_back({path, files[path]});
+                            b.imageWidthMM = imageSize(length(attr(frames, "width")), 100);
+                            b.imageHeightMM = imageSize(length(attr(frames, "height")), 65);
+                            pack(path);
                             out.blocks.push_back(std::move(b));
                         } else
                             issue(result.issues, o, "content.xml", "image",
                                   "An external or missing image is not loaded.");
                     }
                     RichBlock b;
-                    const auto style = resolvedStyle(styles, attr(n, "style-name"));
-                    if (style.breakBefore) {
-                        RichBlock page;
-                        page.kind = RichBlockKind::pageBreak;
-                        out.blocks.push_back(page);
-                    }
                     b.paragraph = style.paragraph;
-                    if (!style.hasSize)
-                        b.paragraph.points = defaultStyle.hasSize ? defaultStyle.paragraph.points : 11;
-                    b.paragraph.heading = name == "h" ? int(integer(attr(n, "outline-level"), 6)) : 0;
+                    b.paragraph.heading =
+                        name == "h" ? headingLevel(decimal(attr(n, "outline-level"), 1)) : 0;
+                    fitParagraph(b.paragraph);
                     odfRuns(n, b.runs, styles, defaultStyle.bits);
-                    if (!b.runs.empty() || !frames)
+                    // An empty paragraph that carries a break or an image is only that.
+                    if (!b.runs.empty() || (!frames && !style.breakBefore))
                         out.blocks.push_back(std::move(b));
-                    auto props = styles.find(attr(n, "style-name"));
-                    (void)props;
                 } else if (name == "table") {
                     RichBlock b;
                     b.kind = RichBlockKind::table;
                     std::vector<std::vector<GridCell>> rows;
                     std::size_t cols = 1;
+                    TextBudget tableText;
                     for (auto row : odfTableRows(n)) {
                         std::vector<GridCell> cells;
+                        TextBudget rowText;
                         for (auto c : row.children())
                             if (local(c.name()) == "table-cell" || local(c.name()) == "covered-table-cell") {
                                 GridCell cell;
                                 std::vector<DocumentInline> runs;
-                                odfRuns(c, runs, styles);
+                                bool first = true;
+                                odfLines(c, runs, styles, first);
                                 for (const auto &r : runs) {
                                     cell.text += r.text;
-                                    cell.style |= r.style;
+                                    cell.style |= r.style & 15;
                                 }
                                 auto repeat = integer(attr(c, "number-columns-repeated"), 256);
                                 if (cells.size() + repeat > 256)
                                     throw std::length_error("ODF text table column limit");
+                                rowText.add(cell.text.size(), repeat);
                                 cells.insert(cells.end(), repeat, cell);
                                 if (attr(c, "number-columns-spanned", "1") != "1" ||
                                     attr(c, "number-rows-spanned", "1") != "1")
@@ -980,8 +1226,10 @@ OfficeDocument readOfficeDocument(ArrayView<unsigned char> bytes, OfficeFormat f
                         cols = std::max(cols, cells.size());
                         if ((rows.size() + repeat) * cols > 1000000)
                             throw std::length_error("ODF text table cell limit");
+                        tableText.add(rowText.used, repeat);
                         rows.insert(rows.end(), repeat, cells);
                     }
+                    documentText.add(tableText.used);
                     if (!rows.empty()) {
                         documentCells += rows.size() * cols;
                         if (documentCells > 1000000)
@@ -993,16 +1241,13 @@ OfficeDocument readOfficeDocument(ArrayView<unsigned char> bytes, OfficeFormat f
                         b.table.clearHistory();
                         out.blocks.push_back(std::move(b));
                     }
-                } else if (name == "soft-page-break") {
-                    RichBlock b;
-                    b.kind = RichBlockKind::pageBreak;
-                    out.blocks.push_back(b);
                 } else if (name == "list" || name == "list-item" || name == "section") {
                     if (name == "list")
                         issue(result.issues, o, "content.xml", "list-numbering",
                               "List contents are retained as paragraphs without numbering definitions.");
                     blocks(n);
-                } else if (n.type() == pugi::node_element && name != "sequence-decls")
+                } else if (n.type() == pugi::node_element && name != "sequence-decls" &&
+                           name != "soft-page-break") // where the last application's automatic pages ended
                     issue(result.issues, o, "content.xml", "document-element",
                           "An unsupported document element is omitted.");
                 if (out.blocks.size() > 10000)
@@ -1022,9 +1267,10 @@ OfficeDocument readOfficeDocument(ArrayView<unsigned char> bytes, OfficeFormat f
             out.page.bottomMM = length(attr(layout, "margin-bottom"), all);
         }
         auto master = descendant(stylesXML.document_element() ? Node(stylesXML) : Node(xml), "master-page");
-        out.page.header = textContent(child(master, "header"));
-        out.page.footer = textContent(child(master, "footer"));
+        out.page.header = odfPlain(child(master, "header"));
+        out.page.footer = odfPlain(child(master, "footer"));
     }
+    fitPage(out.page);
     validateRichDocument(out);
     return result;
 }
@@ -1044,6 +1290,7 @@ std::vector<unsigned char> writeOfficeDocument(const RichDocumentData &d, Office
         assets[a.path] = &a;
     }
     std::size_t serial = 0;
+    std::unordered_map<std::string, std::string> media; // each image is stored once
     if (format == OfficeFormat::docx) {
         pugi::xml_document xml, types, rels;
         packageRoots(files, "word/document.xml",
@@ -1070,8 +1317,8 @@ std::vector<unsigned char> writeOfficeDocument(const RichDocumentData &d, Office
                     set(border, "w:color", "auto");
                 }
                 auto grid = add(table, "w:tblGrid");
-                double width =
-                    (d.page.widthMM - d.page.leftMM - d.page.rightMM) * 1440 / 25.4 / b.table.columns();
+                const double width = std::round((d.page.widthMM - d.page.leftMM - d.page.rightMM) * 1440 /
+                                                25.4 / b.table.columns());
                 for (std::size_t c = 0; c < b.table.columns(); ++c)
                     set(add(grid, "w:gridCol"), "w:w", width);
                 for (std::size_t r = 0; r < b.table.rows(); ++r) {
@@ -1100,19 +1347,26 @@ std::vector<unsigned char> writeOfficeDocument(const RichDocumentData &d, Office
                 if (found == assets.end()) {
                     issue(issues, o, "word/document.xml", "image",
                           "An image has no packaged bytes and is omitted.");
+                    body.remove_child(p);
                     continue;
                 }
-                const auto dot = b.image.rfind('.');
-                const auto ext = dot == std::string::npos ? ".bin" : b.image.substr(dot);
-                const auto path = "word/media/image" + std::to_string(++serial) + ext;
-                files.push_back({path, found->second->bytes});
-                contentType(types.document_element(), path, imageType(path));
-                const auto rid = "rIdImage" + std::to_string(serial);
-                relationship(relroot, rid, "image", "media/" + path.substr(path.rfind('/') + 1));
+                ++serial;
+                auto &rid = media[b.image];
+                if (rid.empty()) {
+                    const auto dot = b.image.rfind('.');
+                    const auto ext = dot == std::string::npos ? ".bin" : b.image.substr(dot);
+                    const auto path = "word/media/image" + std::to_string(serial) + ext;
+                    files.push_back({path, found->second->bytes});
+                    contentType(types.document_element(), path, imageType(path));
+                    rid = "rIdImage" + std::to_string(serial);
+                    relationship(relroot, rid, "image", "media/" + path.substr(path.rfind('/') + 1));
+                }
+                const double cx = std::max(1., std::round(b.imageWidthMM * 36000.)),
+                             cy = std::max(1., std::round(b.imageHeightMM * 36000.));
                 auto drawing = add(add(p, "w:r"), "w:drawing"), in = add(drawing, "wp:inline");
                 auto extent = add(in, "wp:extent");
-                set(extent, "cx", b.imageWidthMM * 36000);
-                set(extent, "cy", b.imageHeightMM * 36000);
+                set(extent, "cx", cx);
+                set(extent, "cy", cy);
                 auto docPr = add(in, "wp:docPr");
                 set(docPr, "id", double(serial));
                 set(docPr, "name", b.caption.empty() ? "Image" : b.caption);
@@ -1132,28 +1386,29 @@ std::vector<unsigned char> writeOfficeDocument(const RichDocumentData &d, Office
                 set(off, "x", "0");
                 set(off, "y", "0");
                 auto ex = add(xf, "a:ext");
-                set(ex, "cx", b.imageWidthMM * 36000);
-                set(ex, "cy", b.imageHeightMM * 36000);
+                set(ex, "cx", cx);
+                set(ex, "cy", cy);
                 auto geometry = add(sp, "a:prstGeom");
                 set(geometry, "prst", "rect");
                 add(geometry, "a:avLst");
                 continue;
             }
+            // The schema fixes this order of elements and wants whole units.
+            const double halfPoints = std::round(b.paragraph.points * 2);
             auto pr = add(p, "w:pPr");
-            auto size = add(add(pr, "w:rPr"), "w:sz");
-            set(size, "w:val", b.paragraph.points * 2);
-            if (b.paragraph.heading)
-                set(add(pr, "w:outlineLvl"), "w:val", double(b.paragraph.heading - 1));
+            auto spacing = add(pr, "w:spacing");
+            set(spacing, "w:before", std::round(b.paragraph.before * 20));
+            set(spacing, "w:after", std::round(b.paragraph.after * 20));
+            set(spacing, "w:line", std::round(b.paragraph.lineSpacing * 240));
+            set(spacing, "w:lineRule", "auto");
+            set(add(pr, "w:ind"), "w:left", std::round(b.paragraph.indent * 1440 / 25.4));
             set(add(pr, "w:jc"), "w:val",
                 b.paragraph.alignment == GridAlignment::right    ? "right"
                 : b.paragraph.alignment == GridAlignment::center ? "center"
                                                                  : "left");
-            auto spacing = add(pr, "w:spacing");
-            set(spacing, "w:before", b.paragraph.before * 20);
-            set(spacing, "w:after", b.paragraph.after * 20);
-            set(spacing, "w:line", b.paragraph.lineSpacing * 240);
-            set(spacing, "w:lineRule", "auto");
-            set(add(pr, "w:ind"), "w:left", b.paragraph.indent * 1440 / 25.4);
+            if (b.paragraph.heading > 0)
+                set(add(pr, "w:outlineLvl"), "w:val", double(headingLevel(b.paragraph.heading) - 1));
+            set(add(add(pr, "w:rPr"), "w:sz"), "w:val", halfPoints);
             for (const auto &run : b.runs) {
                 wordRun(p, run, relroot, serial);
                 auto r = p.last_child();
@@ -1166,7 +1421,7 @@ std::vector<unsigned char> writeOfficeDocument(const RichDocumentData &d, Office
                                     ? rpr.insert_child_before("w:sz", rpr.child("w:highlight"))
                                 : rpr.child("w:u") ? rpr.insert_child_before("w:sz", rpr.child("w:u"))
                                                    : rpr.append_child("w:sz");
-                set(sizeNode, "w:val", b.paragraph.points * 2);
+                set(sizeNode, "w:val", halfPoints);
             }
         }
         auto section = add(body, "w:sectPr");
@@ -1261,7 +1516,6 @@ std::vector<unsigned char> writeOfficeDocument(const RichDocumentData &d, Office
             auto style = add(autoStyles, "style:style");
             set(style, "style:name", name);
             set(style, "style:family", "paragraph");
-            set(style, "style:master-page-name", "Standard");
             auto props = add(style, "style:paragraph-properties");
             set(props, "fo:text-align",
                 b.paragraph.alignment == GridAlignment::right    ? "right"
@@ -1270,30 +1524,35 @@ std::vector<unsigned char> writeOfficeDocument(const RichDocumentData &d, Office
             set(props, "fo:margin-top", pt(b.paragraph.before));
             set(props, "fo:margin-bottom", pt(b.paragraph.after));
             set(props, "fo:margin-left", mm(b.paragraph.indent));
-            set(props, "fo:line-height", std::to_string(int(b.paragraph.lineSpacing * 100)) + "%");
+            set(props, "fo:line-height", number(std::round(b.paragraph.lineSpacing * 1e6) / 1e4) + "%");
             set(add(style, "style:text-properties"), "fo:font-size", pt(b.paragraph.points));
             if (b.kind == RichBlockKind::pageBreak)
                 set(props, "fo:break-before", "page");
-            auto p = add(body, b.paragraph.heading ? "text:h" : "text:p");
+            auto p = add(body, b.paragraph.heading > 0 ? "text:h" : "text:p");
             set(p, "text:style-name", name);
-            if (b.paragraph.heading)
-                set(p, "text:outline-level", double(b.paragraph.heading));
+            if (b.paragraph.heading > 0)
+                set(p, "text:outline-level", double(headingLevel(b.paragraph.heading)));
             if (b.kind == RichBlockKind::image) {
                 auto found = assets.find(b.image);
                 if (found == assets.end()) {
                     issue(issues, o, "content.xml", "image",
                           "An image has no packaged bytes and is omitted.");
+                    body.remove_child(p);
                     continue;
                 }
-                auto path = "Pictures/image" + std::to_string(++serial) +
-                            b.image.substr(b.image.rfind('.') == std::string::npos ? b.image.size()
-                                                                                   : b.image.rfind('.'));
                 if (format == OfficeFormat::fodt) {
                     issue(issues, o, "content.xml", "flat-image",
                           "Flat ODF image embedding is not exported; use ODT for packaged media.");
+                    body.remove_child(p);
                     continue;
                 }
-                files.push_back({path, found->second->bytes});
+                auto &path = media[b.image];
+                if (path.empty()) {
+                    const auto dot = b.image.rfind('.');
+                    path = "Pictures/image" + std::to_string(++serial) +
+                           (dot == std::string::npos ? "" : b.image.substr(dot));
+                    files.push_back({path, found->second->bytes});
+                }
                 auto frame = add(p, "draw:frame");
                 set(frame, "draw:name", b.caption);
                 set(frame, "text:anchor-type", "as-char");
@@ -1340,6 +1599,7 @@ OfficeWorkbook readOfficeWorkbook(ArrayView<unsigned char> bytes, OfficeFormat f
     result.workbook.sheets.clear();
     checkParts(files, result.issues, o);
     std::size_t total = 0;
+    TextBudget workbookText{totalText};
     if (format == OfficeFormat::xlsx) {
         auto main = officeMain(files, true, o);
         pugi::xml_document xml;
@@ -1355,14 +1615,16 @@ OfficeWorkbook readOfficeWorkbook(ArrayView<unsigned char> bytes, OfficeFormat f
                 pugi::xml_document stringXML;
                 validateXML(stringXML, files[path], o);
                 for (auto si : stringXML.document_element().children())
-                    strings.push_back(textContent(si));
+                    if (local(si.name()) == "si")
+                        strings.push_back(sheetString(si));
             }
             if (rel.second.type.find("/styles") != std::string::npos && files.count(path)) {
                 pugi::xml_document styleXML;
                 validateXML(styleXML, files[path], o);
                 std::vector<unsigned> fonts;
                 for (auto font : child(styleXML.document_element(), "fonts").children())
-                    fonts.push_back(runStyle(font));
+                    if (local(font.name()) == "font")
+                        fonts.push_back(runStyle(font) & 15);
                 std::unordered_map<std::size_t, int> precisions;
                 for (auto number : child(styleXML.document_element(), "numFmts").children()) {
                     auto code = attr(number, "formatCode");
@@ -1377,6 +1639,8 @@ OfficeWorkbook readOfficeWorkbook(ArrayView<unsigned char> bytes, OfficeFormat f
                 }
                 styles.clear();
                 for (auto xf : child(styleXML.document_element(), "cellXfs").children()) {
+                    if (local(xf.name()) != "xf")
+                        continue;
                     GridCell style;
                     auto font = integer(attr(xf, "fontId", "0"), 65535, 0);
                     if (font < fonts.size())
@@ -1384,6 +1648,7 @@ OfficeWorkbook readOfficeWorkbook(ArrayView<unsigned char> bytes, OfficeFormat f
                     auto align = attr(child(xf, "alignment"), "horizontal");
                     style.alignment = align == "center"  ? GridAlignment::center
                                       : align == "right" ? GridAlignment::right
+                                      : align == "left"  ? GridAlignment::left
                                                          : GridAlignment::automatic;
                     auto formatId = integer(attr(xf, "numFmtId", "0"), 65535, 0);
                     if (formatId == 1)
@@ -1400,6 +1665,8 @@ OfficeWorkbook readOfficeWorkbook(ArrayView<unsigned char> bytes, OfficeFormat f
             }
         }
         for (auto sheet : child(xml.document_element(), "sheets").children()) {
+            if (local(sheet.name()) != "sheet")
+                continue;
             if (result.workbook.sheets.size() >= 64)
                 throw std::length_error("Workbook sheet limit");
             auto rel = rels.find(attr(sheet, "id"));
@@ -1409,37 +1676,65 @@ OfficeWorkbook readOfficeWorkbook(ArrayView<unsigned char> bytes, OfficeFormat f
             pugi::xml_document sheetXML;
             validateXML(sheetXML, part(files, path), o);
             std::vector<std::pair<GridAddress, GridCell>> entries;
-            std::size_t rows = 1, cols = 1;
+            std::vector<std::pair<GridAddress, std::size_t>> formatted; // blank cells with a style
+            std::unordered_map<std::string, std::pair<GridAddress, std::string>> shared;
+            TextBudget text;
+            std::size_t rows = 1, cols = 1, nextRow = 1;
             for (auto row : child(sheetXML.document_element(), "sheetData").children()) {
+                if (local(row.name()) != "row")
+                    continue;
+                // Both addresses are optional: the default is the place after the previous one.
+                const auto rowNumber = integer(attr(row, "r"), 1048576, nextRow);
+                nextRow = rowNumber + 1;
                 std::size_t column = 0;
-                auto rowIndex = integer(attr(row, "r", "1"), 1048576) - 1;
                 for (auto cell : row.children()) {
                     if (local(cell.name()) != "c")
                         continue;
-                    GridAddress address{rowIndex, column++};
+                    GridAddress address{rowNumber - 1, column};
                     const auto name = attr(cell, "r");
                     if (!name.empty() && !gridParseAddress(name, address))
                         throw std::invalid_argument("Invalid sheet cell address");
+                    column = address.column + 1;
                     const auto type = attr(cell, "t");
                     if (type == "b" || type == "e")
                         issue(result.issues, o, path, "cell-type",
                               "Boolean/error cells are retained as visible numeric/text values.");
                     auto value = child(cell, "v");
                     auto formula = child(cell, "f");
-                    if (!formula && !value && !child(cell, "is"))
+                    auto style = integer(attr(cell, "s", "0"), 65535, 0);
+                    if (!formula && !value && !child(cell, "is")) {
+                        if (style < styles.size() &&
+                            (styles[style].style || styles[style].decimals >= 0 ||
+                             styles[style].alignment != GridAlignment::automatic))
+                            formatted.push_back({address, style});
                         continue;
+                    }
                     if (address.row >= 100000 || address.column >= 256)
                         throw std::length_error("Imported used sheet range exceeds grid limits");
                     GridCell imported;
-                    auto style = integer(attr(cell, "s", "0"), 65535, 0);
                     if (style < styles.size())
                         imported = styles[style];
                     if (formula) {
-                        if (attr(formula, "t") == "shared" && textContent(formula).empty())
-                            issue(result.issues, o, path, "shared-formula",
-                                  "A shared formula follower is retained as its cached value.");
-                        else
-                            imported.text = "=" + textContent(formula);
+                        const auto source = sheetDecode(textContent(formula));
+                        const bool isShared = attr(formula, "t") == "shared";
+                        if (!source.empty()) {
+                            imported.text = "=" + source;
+                            if (isShared)
+                                shared[attr(formula, "si")] = {address, imported.text};
+                        } else if (isShared) {
+                            const auto master = shared.find(attr(formula, "si"));
+                            // References to other workbooks cannot be moved.
+                            if (master != shared.end() &&
+                                master->second.second.find('[') == std::string::npos)
+                                imported.text = spreadsheetTranslateFormula(
+                                    master->second.second,
+                                    std::int64_t(address.row) - std::int64_t(master->second.first.row),
+                                    std::int64_t(address.column) -
+                                        std::int64_t(master->second.first.column));
+                            else
+                                issue(result.issues, o, path, "shared-formula",
+                                      "A shared formula follower is retained as its cached value.");
+                        }
                         if (!attr(formula, "t").empty() && attr(formula, "t") != "normal" &&
                             attr(formula, "t") != "shared")
                             issue(result.issues, o, path, "array-formula",
@@ -1454,14 +1749,15 @@ OfficeWorkbook readOfficeWorkbook(ArrayView<unsigned char> bytes, OfficeFormat f
                             imported.text = strings[index];
                             imported.literal = true;
                         } else if (type == "inlineStr") {
-                            imported.text = textContent(child(cell, "is"));
+                            imported.text = sheetString(child(cell, "is"));
                             imported.literal = true;
                         } else if (type == "str" || type == "d" || type == "e") {
-                            imported.text = textContent(value);
+                            imported.text = sheetDecode(textContent(value));
                             imported.literal = true;
                         } else
-                            imported.text = textContent(value);
+                            imported.text = sheetNumber(textContent(value));
                     }
+                    text.add(imported.text.size());
                     rows = std::max(rows, address.row + 1);
                     cols = std::max(cols, address.column + 1);
                     entries.push_back({address, std::move(imported)});
@@ -1469,12 +1765,16 @@ OfficeWorkbook readOfficeWorkbook(ArrayView<unsigned char> bytes, OfficeFormat f
                         throw std::length_error("Workbook entry limit");
                 }
             }
+            workbookText.add(text.used);
             total += rows * cols;
             if (total > 1000000)
                 throw std::length_error("Workbook cell limit");
             SpreadsheetSheet imported;
             imported.name = attr(sheet, "name", "Sheet");
             std::vector<GridCell> cells(rows * cols);
+            for (const auto &f : formatted)
+                if (f.first.row < rows && f.first.column < cols)
+                    cells[f.first.row * cols + f.first.column] = styles[f.second];
             for (auto &e : entries)
                 cells[e.first.row * cols + e.first.column] = std::move(e.second);
             imported.grid.assign(rows, cols, cells);
@@ -1506,16 +1806,25 @@ OfficeWorkbook readOfficeWorkbook(ArrayView<unsigned char> bytes, OfficeFormat f
                     throw std::length_error("Workbook sheet limit");
                 std::vector<std::vector<GridCell>> rows;
                 std::size_t cols = 1, pendingRows = 0;
+                TextBudget sheetText;
+                struct Formatted { // blank cells with a style, kept only inside the used range
+                    std::size_t row, column, rows, columns;
+                    GridCell cell;
+                };
+                std::vector<Formatted> formatted;
                 for (auto row : odfTableRows(table)) {
                     std::vector<GridCell> cells;
+                    const auto repeatedRows = integer(attr(row, "number-rows-repeated"), 1048576);
                     std::size_t pendingCells = 0;
+                    TextBudget rowText;
                     for (auto cell : row.children())
                         if (local(cell.name()) == "table-cell" ||
                             local(cell.name()) == "covered-table-cell") {
                             GridCell c;
                             const auto style = resolvedStyle(styles, attr(cell, "style-name"));
                             c.style = style.bits;
-                            c.alignment = style.paragraph.alignment;
+                            if (style.hasAlignment)
+                                c.alignment = style.paragraph.alignment;
                             c.decimals = style.decimals;
                             const auto formula = attr(cell, "formula"), type = attr(cell, "value-type");
                             if (type == "currency" || type == "percentage" || type == "date" ||
@@ -1526,7 +1835,7 @@ OfficeWorkbook readOfficeWorkbook(ArrayView<unsigned char> bytes, OfficeFormat f
                             if (!formula.empty())
                                 c.text = spreadsheetFormulaFromODF(formula);
                             else if (type == "float" || type == "currency" || type == "percentage")
-                                c.text = attr(cell, "value");
+                                c.text = sheetNumber(attr(cell, "value"));
                             else if (type == "boolean")
                                 c.text = attr(cell, "boolean-value") == "true" ? "1" : "0";
                             else {
@@ -1549,12 +1858,18 @@ OfficeWorkbook readOfficeWorkbook(ArrayView<unsigned char> bytes, OfficeFormat f
                             }
                             const auto repeat = integer(attr(cell, "number-columns-repeated"), 16384);
                             if (c.text.empty()) {
+                                c.literal = false;
+                                if (c.style || c.alignment != GridAlignment::automatic || c.decimals >= 0)
+                                    formatted.push_back({rows.size() + pendingRows,
+                                                         cells.size() + pendingCells, repeatedRows, repeat,
+                                                         std::move(c)});
                                 pendingCells += repeat;
                             } else {
                                 if (cells.size() + pendingCells + repeat > 256)
                                     throw std::length_error("ODF used column limit");
                                 cells.insert(cells.end(), pendingCells, {});
                                 pendingCells = 0;
+                                rowText.add(c.text.size(), repeat);
                                 cells.insert(cells.end(), repeat, c);
                             }
                             if (attr(cell, "number-columns-spanned", "1") != "1" ||
@@ -1562,22 +1877,23 @@ OfficeWorkbook readOfficeWorkbook(ArrayView<unsigned char> bytes, OfficeFormat f
                                 issue(result.issues, o, "content.xml", "merged-cells",
                                       "Merged-cell presentation is flattened.");
                         }
-                    auto repeat = integer(attr(row, "number-rows-repeated"), 1048576);
                     if (cells.empty())
-                        pendingRows += repeat;
+                        pendingRows += repeatedRows;
                     else {
-                        if (rows.size() + pendingRows + repeat > 100000)
+                        if (rows.size() + pendingRows + repeatedRows > 100000)
                             throw std::length_error("ODF used row limit");
                         cols = std::max(cols, cells.size());
-                        if ((rows.size() + pendingRows + repeat) * cols > 1000000)
+                        if ((rows.size() + pendingRows + repeatedRows) * cols > 1000000)
                             throw std::length_error("ODF used cell limit");
+                        sheetText.add(rowText.used, repeatedRows);
                         rows.insert(rows.end(), pendingRows, {});
                         pendingRows = 0;
-                        rows.insert(rows.end(), repeat, cells);
+                        rows.insert(rows.end(), repeatedRows, cells);
                     }
                 }
                 if (rows.empty())
                     rows.emplace_back();
+                workbookText.add(sheetText.used);
                 total += rows.size() * cols;
                 if (total > 1000000)
                     throw std::length_error("Workbook cell limit");
@@ -1586,6 +1902,10 @@ OfficeWorkbook readOfficeWorkbook(ArrayView<unsigned char> bytes, OfficeFormat f
                 std::vector<GridCell> cells(rows.size() * cols);
                 for (std::size_t r = 0; r < rows.size(); ++r)
                     std::copy(rows[r].begin(), rows[r].end(), cells.begin() + r * cols);
+                for (const auto &f : formatted)
+                    for (std::size_t c = f.column; c < std::min(cols, f.column + f.columns); ++c)
+                        for (std::size_t r = f.row; r < std::min(rows.size(), f.row + f.rows); ++r)
+                            cells[r * cols + c] = f.cell;
                 imported.grid.assign(rows.size(), cols, cells);
                 imported.grid.clearHistory();
                 result.workbook.sheets.push_back(std::move(imported));
@@ -1706,7 +2026,9 @@ std::vector<unsigned char> writeOfficeWorkbook(const Workbook &book, OfficeForma
                 Node row;
                 for (std::size_t c = 0; c < sheet.grid.columns(); ++c) {
                     const auto &cell = sheet.grid.cell(r, c);
-                    if (cell.text.empty() && !cell.style && cell.decimals < 0)
+                    const bool blank = cell.text.empty();
+                    if (blank && !cell.style && cell.decimals < 0 &&
+                        cell.alignment == GridAlignment::automatic)
                         continue;
                     if (!row) {
                         row = add(data, "row");
@@ -1714,10 +2036,13 @@ std::vector<unsigned char> writeOfficeWorkbook(const Workbook &book, OfficeForma
                     }
                     auto node = add(row, "c");
                     set(node, "r", gridAddressName({r, c}));
-                    set(node, "s", double(styleIndex(cell)));
+                    if (const auto style = styleIndex(cell))
+                        set(node, "s", double(style));
+                    if (blank)
+                        continue;
                     const auto &value = values[s][r * sheet.grid.columns() + c];
-                    if (!cell.literal && !cell.text.empty() && cell.text[0] == '=') {
-                        add(node, "f", cell.text.substr(1));
+                    if (!cell.literal && cell.text[0] == '=') {
+                        add(node, "f", sheetEncode(sheetFormula(cell.text.substr(1))));
                         if (!value.error.empty()) {
                             set(node, "t", "e");
                             add(node, "v",
@@ -1725,16 +2050,18 @@ std::vector<unsigned char> writeOfficeWorkbook(const Workbook &book, OfficeForma
                                 : value.error == "#LIMIT!" ? "#NUM!"
                                                            : value.error);
                         } else if (value.numeric)
-                            add(node, "v", value.display());
+                            add(node, "v", number(value.number));
                         else {
                             set(node, "t", "str");
-                            add(node, "v", value.text);
+                            add(node, "v", sheetEncode(value.text));
                         }
                     } else if (value.numeric && !cell.literal)
-                        add(node, "v", value.display());
+                        add(node, "v", number(value.number));
                     else {
                         set(node, "t", "inlineStr");
-                        auto t = add(add(node, "is"), "t", cell.text);
+                        // The leading apostrophe that marks text is not part of it.
+                        auto t =
+                            add(add(node, "is"), "t", sheetEncode(cell.literal ? cell.text : value.text));
                         set(t, "xml:space", "preserve");
                     }
                 }
@@ -1792,18 +2119,46 @@ std::vector<unsigned char> writeOfficeWorkbook(const Workbook &book, OfficeForma
             set(root, "office:mimetype", "application/vnd.oasis.opendocument.spreadsheet");
         auto styles = add(root, "office:automatic-styles");
         auto body = add(add(root, "office:body"), "office:spreadsheet");
+        std::map<std::tuple<unsigned, int, int>, std::string> styleNames;
+        const auto gap = [](Node parent, const char *name, const char *attribute, std::size_t &count) {
+            if (!count)
+                return;
+            auto node = add(parent, name);
+            if (count > 1)
+                set(node, attribute, double(count));
+            if (name == std::string("table:table-row"))
+                add(node, "table:table-cell");
+            count = 0;
+        };
         for (std::size_t s = 0; s < book.sheets.size(); ++s) {
             const auto &sheet = book.sheets[s];
             auto table = add(body, "table:table");
             set(table, "table:name", sheet.name);
+            std::size_t blankRows = 0;
             for (std::size_t r = 0; r < sheet.grid.rows(); ++r) {
-                auto row = add(table, "table:table-row");
+                Node row;
+                std::size_t blankCells = 0;
                 for (std::size_t c = 0; c < sheet.grid.columns(); ++c) {
                     const auto &cell = sheet.grid.cell(r, c);
                     const auto &value = values[s][r * sheet.grid.columns() + c];
+                    const bool formatted =
+                        cell.style || cell.alignment != GridAlignment::automatic || cell.decimals >= 0;
+                    if (cell.text.empty() && !formatted) {
+                        ++blankCells;
+                        continue;
+                    }
+                    if (!row) {
+                        gap(table, "table:table-row", "table:number-rows-repeated", blankRows);
+                        row = add(table, "table:table-row");
+                    }
+                    gap(row, "table:table-cell", "table:number-columns-repeated", blankCells);
+                    controlWarning(cell.text, issues, o);
                     auto node = add(row, "table:table-cell");
-                    if (cell.style || cell.alignment != GridAlignment::automatic || cell.decimals >= 0) {
-                        const auto name = "ce" + std::to_string(++serial);
+                    auto &name = styleNames[{cell.style & 15, int(cell.alignment), cell.decimals}];
+                    if (formatted && !name.empty())
+                        set(node, "table:style-name", name);
+                    else if (formatted) {
+                        name = "ce" + std::to_string(++serial);
                         auto st = add(styles, "style:style");
                         set(st, "style:name", name);
                         set(st, "style:family", "table-cell");
@@ -1816,6 +2171,11 @@ std::vector<unsigned char> writeOfficeWorkbook(const Workbook &book, OfficeForma
                             set(number, "number:decimal-places", double(std::clamp(cell.decimals, 0, 15)));
                             set(number, "number:min-integer-digits", "1");
                         }
+                        if (cell.alignment != GridAlignment::automatic)
+                            set(add(st, "style:paragraph-properties"), "fo:text-align",
+                                cell.alignment == GridAlignment::right    ? "right"
+                                : cell.alignment == GridAlignment::center ? "center"
+                                                                          : "left");
                         auto pr = add(st, "style:text-properties");
                         if (cell.style & 1)
                             set(pr, "fo:font-weight", "bold");
@@ -1825,12 +2185,10 @@ std::vector<unsigned char> writeOfficeWorkbook(const Workbook &book, OfficeForma
                             set(pr, "style:text-underline-style", "solid");
                         if (cell.style & 8)
                             set(pr, "style:text-line-through-style", "solid");
-                        set(add(st, "style:paragraph-properties"), "fo:text-align",
-                            cell.alignment == GridAlignment::right    ? "right"
-                            : cell.alignment == GridAlignment::center ? "center"
-                                                                      : "left");
                         set(node, "table:style-name", name);
                     }
+                    if (cell.text.empty())
+                        continue;
                     if (!cell.literal && !cell.text.empty() && cell.text[0] == '=')
                         set(node, "table:formula", spreadsheetFormulaToODF(cell.text));
                     if (value.numeric && !cell.literal) {
@@ -1844,7 +2202,11 @@ std::vector<unsigned char> writeOfficeWorkbook(const Workbook &book, OfficeForma
                                                                           : value.display());
                     }
                 }
+                if (!row)
+                    ++blankRows;
             }
+            if (!table.first_child())
+                gap(table, "table:table-row", "table:number-rows-repeated", blankRows);
         }
         if (format == OfficeFormat::fods) {
             if (reported)

@@ -10,9 +10,9 @@ namespace {
 float mm(float value) {
     return value * 96.f / 25.4f;
 }
-std::string plain(const RichBlock &b) {
+std::string plain(const std::vector<DocumentInline> &runs) {
     std::string out;
-    for (const auto &r : b.runs)
+    for (const auto &r : runs)
         out += r.text;
     return out;
 }
@@ -29,6 +29,77 @@ std::vector<DocumentInline> slice(const std::vector<DocumentInline> &runs, std::
         at = end;
     }
     return out;
+}
+// The font DocumentRenderer::text draws a run with.
+ImFont *runFont(const DocumentInline &r) {
+    const bool mono =
+        r.kind == DocumentInlineKind::code || (r.style & (documentMono | documentKeyboard)) != 0;
+    const bool bold = r.kind == DocumentInlineKind::strong || (r.style & documentBold) != 0;
+    auto *font = mono ? monoFont() : bold ? boldFont() : nullptr;
+    return font ? font : ImGui::GetFont();
+}
+// First and last byte of each line. Blanks stay at the end of their line, where they may exceed its width.
+std::vector<std::pair<std::size_t, std::size_t>> wrapRuns(const std::vector<DocumentInline> &runs, float size,
+                                                          float width) {
+    const auto punctuation = [](unsigned c) {
+        return c == '.' || c == ',' || c == ';' || c == '!' || c == '?' || c == 0x3001 || c == 0x3002;
+    };
+    std::vector<std::pair<std::size_t, std::size_t>> lines;
+    std::size_t first = 0, word = 0, offset = 0; // starts of the line, of its last word and of the run
+    float x = 0, wordX = 0;
+    unsigned previous = 0;
+    for (const auto &r : runs) {
+        auto *baked = runFont(r)->GetFontBaked(size);
+        const float scale = size / baked->Size;
+        const char *text = r.text.data(), *end = text + r.text.size();
+        for (const char *p = text; p < end;) {
+            unsigned c = 0;
+            const auto at = offset + std::size_t(p - text);
+            p += std::max(1, ImTextCharFromUtf8(&c, p, end));
+            if (c == '\n') {
+                const auto next = offset + std::size_t(p - text);
+                lines.push_back({first, next});
+                first = word = next;
+                x = wordX = 0;
+                previous = 0;
+                continue;
+            }
+            const bool blank = c == ' ' || c == '\t';
+            if (!blank && (previous == ' ' || previous == '\t' ||
+                           (punctuation(previous) && !punctuation(c) && (c < '0' || c > '9')))) {
+                word = at;
+                wordX = x;
+            }
+            const float advance = c == '\r' ? 0 : baked->GetCharAdvance(ImWchar(c)) * scale;
+            while (!blank && x + advance > width && at > first) {
+                const bool whole = word > first; // else the word alone is wider than the line
+                lines.push_back({first, whole ? word : at});
+                first = word = lines.back().second;
+                x = whole ? x - wordX : 0;
+                wordX = 0;
+            }
+            x += advance;
+            previous = c;
+        }
+        offset += r.text.size();
+    }
+    if (first < offset || lines.empty())
+        lines.push_back({first, offset});
+    return lines;
+}
+float textWidth(const std::vector<DocumentInline> &runs, float size) {
+    const auto last = plain(runs).find_last_not_of(" \t\r\n"); // blanks at the end of a line do not count
+    float width = 0;
+    std::size_t at = 0, end = last == std::string::npos ? 0 : last + 1;
+    for (const auto &r : runs) {
+        if (at < end)
+            width += runFont(r)
+                         ->CalcTextSizeA(size, FLT_MAX, 0, r.text.data(),
+                                         r.text.data() + std::min(r.text.size(), end - at))
+                         .x;
+        at += r.text.size();
+    }
+    return width;
 }
 std::size_t documentCost(const RichDocumentData &d) {
     std::size_t bytes = d.blocks.size() * sizeof(RichBlock) + d.page.header.size() + d.page.footer.size();
@@ -121,7 +192,7 @@ std::vector<RichPage> layoutRichDocument(const RichDocumentData &d, float scale)
             const float fit =
                 std::min({1.f, width / (b.imageWidthMM * scale), height / (b.imageHeightMM * scale)});
             float h = b.imageHeightMM * scale * fit;
-            if (y + h > height)
+            if (y > 0 && y + h > height) // rounding may make a full page image slightly too tall
                 next();
             pages.back().fragments.push_back({index, 0, 0, y, h, false});
             y += h + 8;
@@ -141,30 +212,10 @@ std::vector<RichPage> layoutRichDocument(const RichDocumentData &d, float scale)
             }
             continue;
         }
-        auto value = plain(b);
         const float size = b.paragraph.points * scale * 25.4f / 72.f,
                     line = std::min(height, size * b.paragraph.lineSpacing);
-        auto *font = ImGui::GetFont();
-        std::vector<std::pair<std::size_t, std::size_t>> lines;
-        std::size_t at = 0;
-        while (at < value.size()) {
-            auto *end = ImFontCalcWordWrapPositionEx(
-                font, size, value.data() + at, value.data() + value.size(),
-                std::max(size, width - std::clamp(b.paragraph.indent * scale, 0.f, width - scale)),
-                ImDrawTextFlags_WrapKeepBlanks);
-            auto offset = std::size_t(end - value.data());
-            if (offset <= at)
-                offset = nextDocumentChar(value, at);
-            while (offset < value.size() && value[offset] != '\n' &&
-                   (value[offset] == ' ' || value[offset] == '\t'))
-                ++offset;
-            if (offset < value.size() && value[offset] == '\n')
-                ++offset;
-            lines.push_back({at, offset});
-            at = offset;
-        }
-        if (lines.empty())
-            lines.push_back({0, 0});
+        const auto lines = wrapRuns(
+            b.runs, size, std::max(size, width - std::clamp(b.paragraph.indent * scale, 0.f, width - scale)));
         y += b.paragraph.before * scale * 25.4f / 72.f;
         std::size_t first = 0;
         while (first < lines.size()) {
@@ -272,6 +323,7 @@ struct RichDocumentEditor::Impl {
     std::size_t selected = ~std::size_t(0), editing = ~std::size_t(0);
     float zoom = .8f;
     DocumentEditor text;
+    std::string textSource; // what the text editor held when it was opened
     GridState grid;
     GridModel table;
     RichPageSettings settings;
@@ -305,6 +357,7 @@ struct RichDocumentEditor::Impl {
         } else {
             text.setMarkdown(RichText(b.runs).markdown());
             text.setMode(DocumentMode::live);
+            textSource = text.markdown();
         }
         openEdit = true;
     }
@@ -516,15 +569,20 @@ bool RichDocumentEditor::draw(const char *id, ImVec2 size, const RichDocumentOpt
                     s.edit(fragment.block);
             }
             if (s.selected == fragment.block)
-                draw->AddRect(pos, {pos.x + bounds.x, pos.y + bounds.y}, palette().accent, 0, 0, dp(1));
+                detail::strokeRect(draw, pos, {pos.x + bounds.x, pos.y + bounds.y}, palette().accent, 0, dp(1));
             ImGui::SetCursorScreenPos(pos);
             if (b.kind == RichBlockKind::paragraph) {
                 ImGui::PushFont(ImGui::GetFont(), dp(b.paragraph.points * 96.f / 72.f * z));
                 DocumentRenderer render{reader, dummy, options};
-                render.text(slice(b.runs, fragment.first, fragment.last), 1,
-                            b.paragraph.alignment == GridAlignment::right    ? 3
-                            : b.paragraph.alignment == GridAlignment::center ? 2
-                                                                             : 0);
+                const auto line = slice(b.runs, fragment.first, fragment.last);
+                if (b.paragraph.alignment == GridAlignment::right ||
+                    b.paragraph.alignment == GridAlignment::center) {
+                    float space = std::max(0.f, bounds.x - textWidth(line, ImGui::GetFontSize()));
+                    if (b.paragraph.alignment == GridAlignment::center)
+                        space *= .5f;
+                    ImGui::SetCursorScreenPos({pos.x + space, pos.y});
+                }
+                render.text(line);
                 ImGui::PopFont();
             } else if (b.kind == RichBlockKind::image) {
                 auto image = o.services && o.services->image ? o.services->image(b.image) : ImageData{};
@@ -641,7 +699,9 @@ bool RichDocumentEditor::draw(const char *id, ImVec2 size, const RichDocumentOpt
                     else if (table) {
                         next.blocks[s.editing].table = s.table;
                         next.blocks[s.editing].table.clearHistory();
-                    } else {
+                    } else if (s.text.markdown() == s.textSource)
+                        next.blocks[s.editing].paragraph = s.paragraph; // Markdown cannot hold every run
+                    else {
                         auto converted = richDocumentFromMarkdown(s.text.markdown());
                         for (auto &block : converted.blocks)
                             block.paragraph = s.paragraph;

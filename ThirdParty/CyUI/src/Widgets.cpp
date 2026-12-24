@@ -6,6 +6,7 @@
 
 #include <imgui_internal.h>
 #include "cyui/detail/ContextHook.h"
+#include "cyui/detail/Draw.h"
 
 #include <algorithm>
 #include <cmath>
@@ -71,7 +72,7 @@ void arc(ImDrawList* list, const ImVec2 centre, const float radius, const float 
         return;
     list->PathClear();
     list->PathArcTo(centre, radius, std::min(from, to), std::max(from, to), 32);
-    list->PathStroke(colour, 0, thickness);
+    detail::strokePath(list, colour, thickness);
 }
 
 void textV(const ImU32 colour, const char* fmt, va_list args)
@@ -215,22 +216,20 @@ void kbd(const char* keys)
     list->AddRectFilled(ImVec2(origin.x, origin.y + dp(1.0f)), ImVec2(origin.x + box.x, origin.y + box.y + dp(1.0f)),
                         faded(p.lineStrong), rounding);
     list->AddRectFilled(origin, ImVec2(origin.x + box.x, origin.y + box.y), faded(p.bg3), rounding);
-    list->AddRect(origin, ImVec2(origin.x + box.x, origin.y + box.y), faded(p.line), rounding, 0, hairline());
+    detail::strokeRect(list, origin, ImVec2(origin.x + box.x, origin.y + box.y), faded(p.line), rounding, hairline());
     list->AddText(ImVec2(origin.x + pad.x, origin.y + pad.y), faded(p.textDim), keys);
     ImGui::Dummy(ImVec2(box.x, box.y + dp(1.0f)));
 }
 
 void tooltip(const char* text)
 {
-    const auto translated = tr(text);
-    text = translated.c_str();
     if (text == nullptr || text[0] == 0)
         return;
     if (!ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_NoSharedDelay))
         return;
     if (ImGui::BeginTooltip()) {
         ImGui::PushTextWrapPos(ImGui::GetFontSize() * 32.0f);
-        ImGui::TextUnformatted(text);
+        ImGui::TextUnformatted(tr(text).c_str());
         ImGui::PopTextWrapPos();
         ImGui::EndTooltip();
     }
@@ -318,6 +317,8 @@ bool iconTextButton(const char* icon, const char* label, const Variant variant, 
 bool iconButton(const char* icon, const char* tip, const bool active, const ImU32 activeColour, ImVec2 size)
 {
     const auto& p = palette();
+    if (icon == nullptr)
+        icon = "";
     if (size.x <= 0.0f)
         size.x = ImGui::GetFrameHeight() + dp(2.0f);
     if (size.y <= 0.0f)
@@ -330,8 +331,6 @@ bool iconButton(const char* icon, const char* tip, const bool active, const ImU3
     const auto held = ImGui::IsItemActive();
     ImGui::PopID();
     ImGui::PopID();
-    const auto translatedTip = tr(tip);
-    tip = translatedTip.c_str();
     auto* list = ImGui::GetWindowDrawList();
     const auto colour = activeColour != 0 ? activeColour : p.accent;
     const auto rounding = ImGui::GetStyle().FrameRounding;
@@ -341,13 +340,14 @@ bool iconButton(const char* icon, const char* tip, const bool active, const ImU3
     else if (hovered)
         list->AddRectFilled(origin, max, faded(held ? p.bg5 : p.bg4), rounding);
     const auto ink = active ? colour : (hovered ? p.text : p.textDim);
-    if (icon == nullptr || fontHasGlyph(icon)) {
+    if (fontHasGlyph(icon)) {
         centredText(list, origin, max, ink, icon);
     } else if (tip != nullptr && tip[0] != 0) {
         // No icon font: the tooltip's first letter stands in for the glyph.
         unsigned int letter = 0;
-        const auto bytes = ImTextCharFromUtf8(&letter, tip, nullptr);
-        const std::string initial(tip, static_cast<std::size_t>(bytes));
+        const auto translated = tr(tip);
+        const auto bytes = ImTextCharFromUtf8(&letter, translated.c_str(), nullptr);
+        const std::string initial(translated, 0, static_cast<std::size_t>(bytes));
         centredText(list, origin, max, ink, initial.c_str());
     } else {
         list->AddCircleFilled(ImVec2((origin.x + max.x) * 0.5f, (origin.y + max.y) * 0.5f), size.y * 0.12f, faded(ink), 12);
@@ -622,7 +622,20 @@ bool valueEntry(const ImGuiID id, const ImVec2 min, const ImVec2 max, double& va
 {
     if (open) {
         widgetState().entryId = id;
-        std::snprintf(widgetState().entryText, sizeof(widgetState().entryText), "%.17g", value * scale);
+        // The shortest text that gives the value back: 0.1, not 0.10000000149011612 for a float.
+        const auto typed = value * scale;
+        const auto isFloat = std::abs(value) <= FLT_MAX && static_cast<double>(static_cast<float>(value)) == value;
+        const auto whole = std::abs(typed) < 1e15 && typed == std::floor(typed);
+        for (auto digits = isFloat ? 6 : 15; digits <= 17; ++digits) {
+            if (whole)
+                std::snprintf(widgetState().entryText, sizeof(widgetState().entryText), "%.0f", typed);
+            else
+                std::snprintf(widgetState().entryText, sizeof(widgetState().entryText), "%.*g", digits, typed);
+            const auto back = evaluateNumericExpression(widgetState().entryText, 0);
+            const auto read = back.valid ? static_cast<double>(back.value) / (scale != 0.0 ? scale : 1.0) : value;
+            if (isFloat ? static_cast<float>(read) == static_cast<float>(value) : read == value)
+                break;
+        }
         widgetState().entryFresh = true;
         widgetState().entryValue = value * scale;
         widgetState().entryError.clear();
@@ -745,7 +758,7 @@ bool sliderBar(const char* id, float* value, const float minimum, const float ma
     }
     if (active && !doubleClicked && state.entryId != itemId && range > 0.0f)
         set(minimum + range * std::clamp((io.MousePos.x - origin.x) / std::max(1.0f, width), 0.0f, 1.0f));
-    if (const auto wheel = itemWheel(); wheel != 0.0f && !active)
+    if (const auto wheel = itemWheel(); wheel != 0.0f && !active && range > 0.0f)
         set(std::clamp(*value + wheel * range * 0.01f * valueSpeed(), minimum, maximum));
     auto typed = static_cast<double>(*value);
     if (valueEntry(itemId, origin, ImVec2(origin.x + width, origin.y + height), typed, minimum, maximum, doubleClicked))
@@ -792,21 +805,28 @@ bool searchField(const char* id, char* buffer, const int bufferSize, const char*
         changed = ImGui::InputTextWithHint("##search", hint != nullptr ? hint : "", buffer, static_cast<std::size_t>(bufferSize));
     }
     const auto focused = ImGui::IsItemActive();
-    const auto end = ImGui::GetCursorScreenPos();
+    const auto field = GImGui->LastItemData;
     auto* list = ImGui::GetWindowDrawList();
     drawMagnifier(list, ImVec2(origin.x + style.FramePadding.x + iconRoom * 0.3f, origin.y + height * 0.5f), height * 0.48f,
                   faded(focused ? p.accent : p.textFaint));
     if (buffer[0] != 0) {
-        const auto clearSize = height;
-        ImGui::SetCursorScreenPos(ImVec2(origin.x + std::max(dp(40.0f), fieldWidth) - clearSize, origin.y));
-        if (ImGui::InvisibleButton("##clear", ImVec2(clearSize, clearSize), ImGuiButtonFlags_EnableNav)) {
+        // Drawn over the field without moving the cursor: the field stays the last item (hover, edit
+        // state, SameLine) and may end a window.
+        const ImRect box(ImVec2(origin.x + std::max(dp(40.0f), fieldWidth) - height, origin.y),
+                         ImVec2(origin.x + std::max(dp(40.0f), fieldWidth), origin.y + height));
+        const auto clearId = ImGui::GetID("##clear");
+        auto hovered = false, held = false, cleared = false;
+        if (ImGui::ItemAdd(box, clearId)) {
+            cleared = ImGui::ButtonBehavior(box, clearId, &hovered, &held);
+            ImGui::RenderNavCursor(box, clearId);
+        }
+        drawCross(list, box.GetCenter(), height * 0.26f, faded(hovered ? p.text : p.textFaint));
+        GImGui->LastItemData = field;
+        if (cleared) {
             buffer[0] = 0;
             changed = true;
+            markEdited(field.ID);
         }
-        const auto hovered = ImGui::IsItemHovered();
-        drawCross(list, ImVec2(origin.x + std::max(dp(40.0f), fieldWidth) - clearSize * 0.5f, origin.y + height * 0.5f),
-                  height * 0.26f, faded(hovered ? p.text : p.textFaint));
-        ImGui::SetCursorScreenPos(end);
     }
     ImGui::PopID();
     return changed;
@@ -963,7 +983,7 @@ void badge(const char* text, const Tone tone)
     const auto rounding = dp(metrics().roundingSmall + 1.0f);
     list->AddRectFilled(origin, ImVec2(origin.x + box.x, origin.y + box.y),
                         faded(tone == Tone::neutral ? p.bg4 : alpha(colour, 0.16f)), rounding);
-    list->AddRect(origin, ImVec2(origin.x + box.x, origin.y + box.y), faded(alpha(colour, 0.35f)), rounding, 0, hairline());
+    detail::strokeRect(list, origin, ImVec2(origin.x + box.x, origin.y + box.y), faded(alpha(colour, 0.35f)), rounding, hairline());
     list->AddText(ImVec2(origin.x + pad.x, origin.y + pad.y), faded(tone == Tone::neutral ? p.text : mix(colour, p.text, 0.3f)),
                   text);
     ImGui::Dummy(ImVec2(box.x, box.y));
@@ -996,10 +1016,13 @@ void progressBar(const float fraction, ImVec2 size, const char* overlay, const T
     const ImVec2 max(origin.x + size.x, origin.y + size.y);
     const auto colour = tone == Tone::neutral ? p.textDim : toneColour(tone);
     list->AddRectFilled(origin, max, faded(p.bg3), rounding);
+    auto filled = origin.x;
     if (fraction >= 0.0f) {
         const auto t = std::clamp(fraction, 0.0f, 1.0f);
-        if (t > 0.0f)
-            list->AddRectFilled(origin, ImVec2(origin.x + std::max(rounding * 2.0f, size.x * t), max.y), faded(colour), rounding);
+        if (t > 0.0f) {
+            filled = std::min(max.x, origin.x + std::max(rounding * 2.0f, size.x * t));
+            list->AddRectFilled(origin, ImVec2(filled, max.y), faded(colour), rounding);
+        }
     } else {
         // Indeterminate: a segment sweeping across.
         const auto phase = static_cast<float>(std::fmod(ImGui::GetTime() * 0.8, 1.0));
@@ -1009,8 +1032,19 @@ void progressBar(const float fraction, ImVec2 size, const char* overlay, const T
         list->AddRectFilled(ImVec2(x0, origin.y), ImVec2(x0 + segment, max.y), faded(colour), rounding);
         list->PopClipRect();
     }
-    if (overlay != nullptr)
-        centredText(list, origin, max, p.text, overlay);
+    if (overlay != nullptr) {
+        // The text crosses two grounds: each half takes the ink that reads on its own.
+        if (filled < max.x) {
+            list->PushClipRect(ImVec2(filled, origin.y), max, true);
+            centredText(list, origin, max, p.text, overlay);
+            list->PopClipRect();
+        }
+        if (filled > origin.x) {
+            list->PushClipRect(origin, ImVec2(filled, max.y), true);
+            centredText(list, origin, max, contrastText(colour), overlay);
+            list->PopClipRect();
+        }
+    }
 }
 
 void spinner(const char* id, const float radius, const ImU32 colour)
@@ -1025,7 +1059,7 @@ void spinner(const char* id, const float radius, const ImU32 colour)
     const auto thickness = std::max(dp(1.5f), r * 0.28f);
     list->PathClear();
     list->PathArcTo(centre, r - thickness * 0.5f, 0.0f, kPi * 2.0f, 24);
-    list->PathStroke(faded(alpha(palette().textFaint, 0.35f)), 0, thickness);
+    detail::strokePath(list, faded(alpha(palette().textFaint, 0.35f)), thickness);
     arc(list, centre, r - thickness * 0.5f, start, start + kPi * 1.3f, faded(colour != 0 ? colour : palette().accent), thickness);
     ImGui::PopID();
 }
@@ -1077,7 +1111,7 @@ bool colourChip(const char* id, const ImU32 colour, const ImVec2 size)
     const ImVec2 max(origin.x + size.x, origin.y + size.y);
     list->AddRectFilled(origin, max, faded(colour), dp(2.0f));
     if (ImGui::IsItemHovered())
-        list->AddRect(origin, max, faded(palette().text), dp(2.0f), 0, dp(1.5f));
+        detail::strokeRect(list, origin, max, faded(palette().text), dp(2.0f), dp(1.5f));
     return clicked;
 }
 

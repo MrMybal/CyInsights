@@ -1,7 +1,7 @@
 #include "../../third_party/md4c/md4c.h"
 #include "cyui/modules/DocumentViews.h"
+#include <atomic>
 #include <cctype>
-#include <sstream>
 #include <stdexcept>
 
 namespace cyui {
@@ -12,10 +12,10 @@ std::string attribute(const MD_ATTRIBUTE &a) {
     std::string out;
     for (std::size_t at = 0; at < input.size();) {
         if (input[at] == '&') {
-            const auto end = input.find(';', at + 1);
-            if (end != std::string::npos && end - at < 50) {
-                out += entity(input.substr(at, end - at + 1));
-                at = end + 1;
+            const auto length = input.substr(at, 50).find(';');
+            if (length != std::string::npos) {
+                out += entity(input.substr(at, length + 1));
+                at += length + 1;
                 continue;
             }
         }
@@ -98,13 +98,13 @@ struct Parser {
     std::vector<List> lists;
     struct Span {
         unsigned style;
-        std::string target;
+        std::string target, title;
         ItemId spoiler;
         bool image;
     };
     std::vector<Span> stack;
     unsigned style = 0, htmlStyle = 0;
-    std::string target;
+    std::string target, title;
     ItemId spoiler = 0, nextSpoiler = 1;
     int quotes = 0;
     std::size_t active = std::string::npos, table = std::string::npos;
@@ -160,8 +160,9 @@ struct Parser {
             break;
         }
         case MD_BLOCK_P:
+            // The text of a list item, unless that item was empty and its list is over.
             if (p.active != std::string::npos && p.blocks[p.active].kind == DocumentBlockKind::list &&
-                p.blocks[p.active].inlines.empty())
+                p.blocks[p.active].inlines.empty() && p.blocks[p.active].indent == int(p.lists.size()))
                 break;
             p.start(DocumentBlockKind::paragraph);
             break;
@@ -234,7 +235,7 @@ struct Parser {
     }
     static int enterSpan(MD_SPANTYPE type, void *detail, void *data) {
         auto &p = *static_cast<Parser *>(data);
-        p.stack.push_back({p.style, p.target, p.spoiler, p.image});
+        p.stack.push_back({p.style, p.target, p.title, p.spoiler, p.image});
         switch (type) {
         case MD_SPAN_STRONG:
             p.style |= documentBold;
@@ -261,6 +262,7 @@ struct Parser {
         case MD_SPAN_A: {
             auto &d = *static_cast<MD_SPAN_A_DETAIL *>(detail);
             p.target = attribute(d.href);
+            p.title = attribute(d.title);
             if (!d.is_autolink)
                 p.destination(d.href, p.target, false);
             break;
@@ -305,6 +307,7 @@ struct Parser {
         }
         p.style = saved.style;
         p.target = saved.target;
+        p.title = saved.title;
         p.spoiler = saved.spoiler;
         p.image = saved.image;
         return 0;
@@ -317,15 +320,31 @@ struct Parser {
         std::string value(text, length);
         const auto ptr = reinterpret_cast<std::uintptr_t>(text),
                    start = reinterpret_cast<std::uintptr_t>(p.source.data());
-        const auto begin =
-            ptr >= start && ptr <= start + p.source.size() ? std::size_t(ptr - start) : b.sourceEnd;
+        const bool inside = ptr >= start && ptr < start + p.source.size();
+        const auto begin = inside ? std::size_t(ptr - start) : b.sourceEnd;
         const auto end = std::min(p.source.size(), begin + length);
-        b.sourceBegin = std::min(b.sourceBegin, begin);
-        b.sourceEnd = std::max(b.sourceEnd, end);
+        if (type == MD_TEXT_NULLCHAR)
+            value = "\xef\xbf\xbd";
         if (b.kind == DocumentBlockKind::code) {
+            // MD4C sends line ends and indentation as shared strings: blank first lines and CRLF
+            // line ends have to be found in the source.
+            if (inside && b.sourceBegin == p.source.size()) {
+                const auto line = begin ? p.source.rfind('\n', begin - 1) + 1 : 0;
+                const bool blankLines = b.text.find('\n') != std::string::npos;
+                b.sourceBegin = blankLines ? line : std::max(line, begin - std::min(begin, b.text.size()));
+                for (char c : b.text)
+                    if (c == '\n' && b.sourceBegin > 1)
+                        b.sourceBegin = p.source.rfind('\n', b.sourceBegin - 2) + 1;
+            }
+            if (inside)
+                b.sourceEnd = std::max(b.sourceEnd, end);
+            else if (value == "\n" && b.sourceEnd)
+                b.sourceEnd = std::min(p.source.find('\n', b.sourceEnd), p.source.size() - 1) + 1;
             b.text += value;
             return 0;
         }
+        b.sourceBegin = std::min(b.sourceBegin, begin);
+        b.sourceEnd = std::max(b.sourceEnd, end);
         if (type == MD_TEXT_HTML) {
             static const std::unordered_map<std::string, unsigned> tags{
                 {"u", documentUnderline}, {"mark", documentHighlight}, {"kbd", documentKeyboard},
@@ -348,8 +367,6 @@ struct Parser {
         }
         if (type == MD_TEXT_ENTITY)
             value = entity(value);
-        if (type == MD_TEXT_NULLCHAR)
-            value = "\xef\xbf\xbd";
         if (type == MD_TEXT_BR || type == MD_TEXT_SOFTBR)
             value = "\n";
         if (p.image) {
@@ -361,6 +378,7 @@ struct Parser {
         DocumentInline run;
         run.text = value;
         run.target = p.target;
+        run.title = p.title;
         run.style = p.style | p.htmlStyle;
         run.sourceBegin = begin;
         run.sourceEnd = end;
@@ -401,12 +419,23 @@ bool Document::setMarkdown(const std::string &text) {
     parser.enter_span = Parser::enterSpan;
     parser.leave_span = Parser::leaveSpan;
     parser.text = Parser::text;
-    if (md_parse(text.data(), MD_SIZE(text.size()), &parser, &p) != 0)
-        throw std::runtime_error("Markdown parse failed or document nesting limit exceeded");
+    if (md_parse(text.data(), MD_SIZE(text.size()), &parser, &p) != 0) {
+        // Beyond the block or nesting limits, show the source itself rather than fail in every frame.
+        DocumentBlock raw;
+        raw.text = text;
+        raw.sourceEnd = text.size();
+        raw.inlines.emplace_back();
+        raw.inlines.back().text = text;
+        raw.inlines.back().sourceEnd = text.size();
+        p.blocks.assign(1, std::move(raw));
+        p.destinations.clear();
+    }
     text_ = text;
     blocks_ = std::move(p.blocks);
     destinations_ = std::move(p.destinations);
-    ++revision_;
+    // Never shared by two documents: a view keeps what it knows about the text by this number.
+    static std::atomic<std::uint64_t> revisions{0};
+    revision_ = ++revisions;
     return true;
 }
 std::string Document::plainText() const {

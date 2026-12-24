@@ -27,10 +27,18 @@ float toNormalised(const float value, const float minimum, const float maximum, 
 
 float fromNormalised(const float t, const float minimum, const float maximum, const bool logarithmic)
 {
+    if (!(maximum > minimum))
+        return minimum;
     const auto clamped = std::clamp(t, 0.0f, 1.0f);
-    if (logarithmic && minimum > 0.0f)
-        return minimum * std::pow(maximum / minimum, clamped);
-    return minimum + (maximum - minimum) * clamped;
+    const auto value = logarithmic && minimum > 0.0f ? minimum * std::pow(maximum / minimum, clamped)
+                                                     : minimum + (maximum - minimum) * clamped;
+    return std::clamp(value, minimum, maximum); // rounding may step over an end
+}
+
+// Hand-drawn colours fade like ImGui's own (style.Alpha: BeginDisabled, fades).
+ImU32 faded(const ImU32 colour)
+{
+    return ImGui::GetColorU32(colour);
 }
 
 void arc(ImDrawList* list, const ImVec2 centre, const float radius, const float from, const float to, const ImU32 colour,
@@ -40,7 +48,7 @@ void arc(ImDrawList* list, const ImVec2 centre, const float radius, const float 
         return;
     list->PathClear();
     list->PathArcTo(centre, radius, std::min(from, to), std::max(from, to), 32);
-    list->PathStroke(colour, 0, thickness);
+    detail::strokePath(list, faded(colour), thickness);
 }
 
 std::string formatValue(const float value, const KnobStyle& style)
@@ -89,7 +97,8 @@ bool knob(const char* id, float* value, const float minimum, const float maximum
         storage->SetFloat(heldKey, t);
         storage->SetBool(movedKey, false);
     }
-    if (active && (io.MouseDelta.x != 0.0f || io.MouseDelta.y != 0.0f)) {
+    // The frame of the click brings the move that led to it, not a drag.
+    if (active && !ImGui::IsItemActivated() && (io.MouseDelta.x != 0.0f || io.MouseDelta.y != 0.0f)) {
         storage->SetBool(movedKey, true);
         const auto speed = 0.0055f * valueSpeed() / std::max(0.5f, ImGui::GetStyle().FontScaleDpi);
         const auto held = std::clamp(storage->GetFloat(heldKey, t) + (-io.MouseDelta.y + io.MouseDelta.x * 0.35f) * speed, 0.0f, 1.0f);
@@ -97,12 +106,26 @@ bool knob(const char* id, float* value, const float minimum, const float maximum
         t = onStep(held);
         changed = true;
     }
+    const auto integer = (style.flags & knobInteger) != 0;
     if (wheel != 0.0f) {
-        const auto notch = steps > 0 ? 1.0f / static_cast<float>(steps) : 0.02f * valueSpeed();
-        t = onStep(std::clamp(t + wheel * notch, 0.0f, 1.0f));
-        changed = true;
+        // Steps and whole numbers move by whole notches; trackpads and fine wheels send fractions.
+        auto notches = wheel;
+        if (steps > 0 || integer) {
+            const auto wheelKey = ImGui::GetID("##wheel");
+            const auto sum = storage->GetFloat(wheelKey) + wheel;
+            notches = std::trunc(sum);
+            storage->SetFloat(wheelKey, sum - notches);
+        }
+        if (notches != 0.0f) {
+            const auto notch = steps > 0 ? 1.0f / static_cast<float>(steps) : 0.02f * valueSpeed();
+            t = onStep(std::clamp(t + notches * notch, 0.0f, 1.0f));
+            if (integer && steps == 0 && std::round(fromNormalised(t, minimum, maximum, logarithmic)) == std::round(*value))
+                t = toNormalised(std::round(*value) + (notches > 0.0f ? 1.0f : -1.0f), minimum, maximum, logarithmic);
+            changed = true;
+        }
     }
-    if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+    const auto reset = hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left);
+    if (reset) {
         t = toNormalised(defaultValue, minimum, maximum, logarithmic);
         storage->SetFloat(heldKey, t);
         changed = true;
@@ -116,14 +139,16 @@ bool knob(const char* id, float* value, const float minimum, const float maximum
         auto typed = static_cast<double>(*value);
         if (valueEntry(knobId, ImVec2(origin.x, origin.y + diameter), ImVec2(origin.x + width, origin.y + diameter + labelHeight),
                        typed, minimum, maximum, openEntry)) {
-            *value = (style.flags & knobInteger) != 0 ? std::round(static_cast<float>(typed)) : static_cast<float>(typed);
+            *value = integer ? std::round(static_cast<float>(typed)) : static_cast<float>(typed);
             t = toNormalised(*value, minimum, maximum, logarithmic);
             typedIn = true;
         }
     }
     if (changed) {
-        auto next = fromNormalised(t, minimum, maximum, logarithmic);
-        if ((style.flags & knobInteger) != 0)
+        auto next = reset && defaultValue >= minimum && defaultValue <= maximum
+                        ? defaultValue
+                        : fromNormalised(t, minimum, maximum, logarithmic);
+        if (integer)
             next = std::round(next);
         changed = next != *value;
         *value = next;
@@ -141,20 +166,22 @@ bool knob(const char* id, float* value, const float minimum, const float maximum
     arc(list, centre, radius, kArcStart, kArcStart + kArcSweep, p.bg5, thickness);
     const auto from = (style.flags & knobBipolar) != 0 ? kArcStart + kArcSweep * 0.5f : kArcStart;
     arc(list, centre, radius, from, kArcStart + kArcSweep * t, active || hovered ? brighter(colour, 0.15f) : colour, thickness);
-    list->AddCircleFilled(centre, radius - thickness * 0.9f, hovered || active ? p.bg5 : p.bg4, 24);
+    list->AddCircleFilled(centre, radius - thickness * 0.9f, faded(hovered || active ? p.bg5 : p.bg4), 24);
     const auto angle = kArcStart + kArcSweep * t;
     const ImVec2 tip(centre.x + std::cos(angle) * (radius - thickness * 1.1f), centre.y + std::sin(angle) * (radius - thickness * 1.1f));
     const ImVec2 inner(centre.x + std::cos(angle) * radius * 0.25f, centre.y + std::sin(angle) * radius * 0.25f);
-    list->AddLine(inner, tip, p.text, std::max(dp(1.5f), thickness * 0.55f));
+    list->AddLine(inner, tip, faded(p.text), std::max(dp(1.5f), thickness * 0.55f));
     if (style.modulation >= 0.0f) {
         const auto m = kArcStart + kArcSweep * std::clamp(style.modulation, 0.0f, 1.0f);
-        list->AddCircleFilled(ImVec2(centre.x + std::cos(m) * radius, centre.y + std::sin(m) * radius), thickness * 0.7f, p.info, 12);
+        list->AddCircleFilled(ImVec2(centre.x + std::cos(m) * radius, centre.y + std::sin(m) * radius), thickness * 0.7f,
+                              faded(p.info), 12);
     }
     if (labelHeight > 0.0f) {
         const auto showValue = hovered || active;
         const auto text = showValue ? formatValue(*value, style) : tr(style.label != nullptr ? style.label : "");
         ScopedFont font(nullptr, 0.82f);
-        const auto room = width + dp(12.0f);
+        // The label may use the spacing around the knob, short of the next knob's label.
+        const auto room = width + std::min(dp(12.0f), std::max(0.0f, ImGui::GetStyle().ItemSpacing.x - dp(3.0f)));
         const auto size = ImGui::CalcTextSize(text.c_str());
         clippedText(list, ImVec2(origin.x + (width - std::min(size.x, room)) * 0.5f, origin.y + diameter + dp(1.0f)), room,
                     showValue ? p.text : p.textDim, text.c_str());
@@ -219,6 +246,7 @@ bool fader(const char* id, float* gainDb, const float minimumDb, const float max
     const auto wheel = itemWheel();
     const auto hovered = ImGui::IsItemHovered();
     const auto active = ImGui::IsItemActive();
+    const auto before = *gainDb;
     auto changed = false;
     const auto travel = std::max(dp(2.0f), size.y - dp(14.0f));
     // The drag position is kept as a float, not re-derived from dB each frame, so slow drags add up.
@@ -226,7 +254,7 @@ bool fader(const char* id, float* gainDb, const float minimumDb, const float max
     const auto heldKey = ImGui::GetID("##held");
     if (ImGui::IsItemActivated())
         storage->SetFloat(heldKey, curve.position(*gainDb));
-    if (active && io.MouseDelta.y != 0.0f) {
+    if (active && !ImGui::IsItemActivated() && io.MouseDelta.y != 0.0f) {
         const auto held = std::clamp(storage->GetFloat(heldKey, curve.position(*gainDb)) - io.MouseDelta.y / travel * valueSpeed(), 0.0f, 1.0f);
         storage->SetFloat(heldKey, held);
         *gainDb = curve.level(held);
@@ -238,8 +266,10 @@ bool fader(const char* id, float* gainDb, const float minimumDb, const float max
     }
     if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
         *gainDb = std::clamp(0.0f, curve.minimum, curve.maximum);
+        storage->SetFloat(heldKey, curve.position(*gainDb)); // a drag from here starts at the reset level
         changed = true;
     }
+    changed = changed && *gainDb != before;
     auto* list = ImGui::GetWindowDrawList();
     const auto centreX = origin.x + size.x * 0.5f;
     const auto top = origin.y + dp(7.0f);
@@ -248,17 +278,17 @@ bool fader(const char* id, float* gainDb, const float minimumDb, const float max
         if (tick < curve.minimum || tick > curve.maximum)
             continue;
         const auto y = bottom - curve.position(tick) * travel;
-        list->AddLine(ImVec2(origin.x, y), ImVec2(origin.x + dp(4.0f), y), p.textFaint, dp(1.0f));
+        list->AddLine(ImVec2(origin.x, y), ImVec2(origin.x + dp(4.0f), y), faded(p.textFaint), dp(1.0f));
     }
-    list->AddRectFilled(ImVec2(centreX - dp(2.0f), top), ImVec2(centreX + dp(2.0f), bottom), p.bg0, dp(2.0f));
+    list->AddRectFilled(ImVec2(centreX - dp(2.0f), top), ImVec2(centreX + dp(2.0f), bottom), faded(p.bg0), dp(2.0f));
     const auto handleY = bottom - curve.position(*gainDb) * travel;
     const auto fill = colour != 0 ? colour : p.accent;
-    list->AddRectFilled(ImVec2(centreX - dp(2.0f), handleY), ImVec2(centreX + dp(2.0f), bottom), alpha(fill, 0.55f), dp(2.0f));
+    list->AddRectFilled(ImVec2(centreX - dp(2.0f), handleY), ImVec2(centreX + dp(2.0f), bottom), faded(alpha(fill, 0.55f)), dp(2.0f));
     const auto handleWidth = std::min(size.x - dp(4.0f), dp(22.0f));
     const ImVec2 handleMin(centreX - handleWidth * 0.5f, handleY - dp(6.0f));
     const ImVec2 handleMax(centreX + handleWidth * 0.5f, handleY + dp(6.0f));
-    list->AddRectFilled(handleMin, handleMax, hovered || active ? brighter(p.bg5, 0.25f) : p.bg5, dp(3.0f));
-    list->AddLine(ImVec2(handleMin.x + dp(3.0f), handleY), ImVec2(handleMax.x - dp(3.0f), handleY), p.text, dp(1.5f));
+    list->AddRectFilled(handleMin, handleMax, faded(hovered || active ? brighter(p.bg5, 0.25f) : p.bg5), dp(3.0f));
+    list->AddLine(ImVec2(handleMin.x + dp(3.0f), handleY), ImVec2(handleMax.x - dp(3.0f), handleY), faded(p.text), dp(1.5f));
     if (changed)
         cyui::markEdited(faderId);
     if (hovered || active)

@@ -1,7 +1,10 @@
 #pragma once
+#include "ModuleInternal.h"
 #include "cyui/modules/DocumentViews.h"
+#include <algorithm>
 #include <cctype>
 #include <cfloat>
+#include <cmath>
 
 namespace cyui {
 namespace {
@@ -14,6 +17,82 @@ std::size_t nextDocumentChar(const std::string &s, std::size_t at) {
     while (at < s.size() && (static_cast<unsigned char>(s[at]) & 0xc0) == 0x80)
         ++at;
     return at;
+}
+// Whether [first, last) already sits between these delimiters. A "*" may be half of a "**": it is
+// emphasis of its own only when their number is odd.
+inline bool delimited(const std::string &s, std::size_t first, std::size_t last, const std::string &open,
+                      const std::string &close) {
+    if (first < open.size() || s.compare(first - open.size(), open.size(), open) != 0 ||
+        s.compare(last, close.size(), close) != 0)
+        return false;
+    std::size_t before = 0, after = 0;
+    while (before < first && s[first - before - 1] == '*')
+        ++before;
+    while (last + after < s.size() && s[last + after] == '*')
+        ++after;
+    return open != "*" || (before % 2 && after % 2);
+}
+// What the height of a block depends on, besides the layout.
+inline std::uint64_t blockKey(const DocumentBlock &b) {
+    const std::hash<std::string_view> hash;
+    std::uint64_t key = b.kind == DocumentBlockKind::code ? hash(b.text) : 0;
+    const auto add = [&](std::uint64_t value) {
+        key = (key ^ value) * 1099511628211ull;
+        key ^= key >> 29;
+    };
+    for (const auto value : {int(b.kind), b.level, b.indent, b.quoteDepth, int(b.number), int(b.task)})
+        add(std::uint64_t(value));
+    for (const auto &r : b.inlines) {
+        add(std::uint64_t(r.kind) << 32 | r.style);
+        add(hash(r.text));
+    }
+    return key;
+}
+// Forgets the heights that another layout or an edit made wrong.
+inline void updateLayout(DocumentLayoutCache &known, const Document &doc, bool breaks) {
+    const std::array<float, 6> layout{ImGui::GetContentRegionAvail().x,
+                                      ImGui::GetFontSize(),
+                                      ImGui::GetFrameHeight(),
+                                      ImGui::GetStyle().ItemSpacing.y,
+                                      dp(1),
+                                      breaks ? 1.f : 0.f};
+    const std::array<const ImFont *, 3> fonts{ImGui::GetFont(), boldFont(), monoFont()};
+    const bool same = known.layout == layout && known.fonts == fonts;
+    if (same && known.revision == doc.revision())
+        return;
+    const auto &blocks = doc.blocks();
+    std::vector<float> heights(blocks.size(), -1.f);
+    if (known.revision != doc.revision()) {
+        std::vector<std::uint64_t> keys(blocks.size());
+        known.interactive = false;
+        for (std::size_t n = 0; n < blocks.size(); ++n) {
+            const auto &b = blocks[n];
+            keys[n] = blockKey(b);
+            known.interactive = known.interactive || b.task || b.kind == DocumentBlockKind::code ||
+                                std::any_of(b.inlines.begin(), b.inlines.end(), [](const auto &r) {
+                                    return !r.target.empty() || (r.style & documentSpoiler);
+                                });
+        }
+        if (same) {
+            // The blocks before and after the edit are the same as they were.
+            const auto count = blocks.size(), before = known.keys.size(), shared = std::min(count, before);
+            std::size_t head = 0;
+            for (; head < shared && keys[head] == known.keys[head]; ++head)
+                heights[head] = known.heights[head];
+            for (std::size_t n = 1; n <= shared - head && keys[count - n] == known.keys[before - n]; ++n)
+                heights[count - n] = known.heights[before - n];
+        }
+        known.keys = std::move(keys);
+        known.revision = doc.revision();
+    }
+    known.heights = std::move(heights);
+    known.layout = layout;
+    known.fonts = fonts;
+}
+// Whether a block at `top` with this height can be left out: far enough from what is on screen.
+inline bool outOfView(float top, float height) {
+    const auto &clip = ImGui::GetCurrentWindow()->ClipRect;
+    return height >= 0 && (top > clip.Max.y + dp(8) || top + height < clip.Min.y - dp(8));
 }
 struct DocumentRenderer {
     DocumentState &s;
@@ -71,15 +150,20 @@ struct DocumentRenderer {
                                                  std::max(dp(24), ImGui::GetWindowWidth() - dp(32)));
                     ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
                 }
-                if (s.resizingImage == imageId && ImGui::IsKeyPressed(ImGuiKey_Escape))
+                if (s.resizingImage == imageId &&
+                    (ImGui::IsKeyPressed(ImGuiKey_Escape) || detail::pointerLost()))
                     s.resizingImage = 0;
-                if (ImGui::IsItemDeactivatedAfterEdit() ||
-                    (s.resizingImage == imageId && !ImGui::IsMouseDown(0))) {
-                    result.resizedImage = r.target;
-                    result.resizedWidth = s.resizingWidth / dp(1);
+                if (s.resizingImage == imageId && !ImGui::IsMouseDown(0)) {
+                    if (detail::pointerDragged()) {
+                        result.resizedImage = r.target;
+                        result.resizedWidth = s.resizingWidth / dp(1);
+                    }
                     s.resizingImage = 0;
                 }
-                ImGui::SetCursorScreenPos({cursor.x, std::max(cursor.y, p.y + h + dp(10))});
+                // The caption goes below the grip. An item, not the cursor alone, extends the parent.
+                const float bottom = p.y + h, next = std::max(cursor.y, bottom + dp(10));
+                ImGui::SetCursorScreenPos({cursor.x, bottom});
+                ImGui::Dummy({0, std::max(0.f, next - bottom - ImGui::GetStyle().ItemSpacing.y)});
             }
             if (!r.text.empty())
                 textDim("%s", r.text.c_str());
@@ -109,9 +193,15 @@ struct DocumentRenderer {
     void text(const std::vector<DocumentInline> &runs, float scale = 1, int align = 0) {
         auto origin = ImGui::GetCursorScreenPos();
         const float right = origin.x + std::max(dp(1), ImGui::GetContentRegionAvail().x);
-        float x = origin.x, y = origin.y;
+        // Measured from the origin in whole pixels: the height must not depend on the scroll position.
+        float x = origin.x, y = origin.y, below = 0;
         const float size = ImGui::GetFontSize() * scale, line = size + dp(4);
         bool any = false;
+        const auto newLine = [&] {
+            below += line;
+            x = origin.x;
+            y = origin.y + below;
+        };
         auto *draw = ImGui::GetWindowDrawList();
         for (std::size_t n = 0; n < runs.size(); ++n) {
             const auto &r = runs[n];
@@ -120,11 +210,12 @@ struct DocumentRenderer {
             ScopedID rid{int(n)};
             if (r.kind == DocumentInlineKind::image) {
                 if (any)
-                    ImGui::Dummy({1, y - origin.y + line});
+                    ImGui::Dummy({1, std::floor(below + line)});
                 media(r);
                 origin = ImGui::GetCursorScreenPos();
                 x = origin.x;
                 y = origin.y;
+                below = 0;
                 any = false;
                 continue;
             }
@@ -143,43 +234,35 @@ struct DocumentRenderer {
             const bool hidden = (style & documentSpoiler) && !s.spoilers.count(r.spoiler);
             if (r.spaced && x > origin.x)
                 x += font->CalcTextSizeA(size, FLT_MAX, 0, " ").x;
-            std::size_t at = 0;
+            std::size_t at = 0, wordEnd = 0;
             while (at < shownText.size()) {
                 if (shownText[at] == '\n') {
-                    x = origin.x;
-                    y += line;
+                    newLine();
                     ++at;
                     any = true;
                     continue;
                 }
-                auto end = at;
                 const bool white = std::isspace(static_cast<unsigned char>(shownText[at])) != 0;
-                while (end < shownText.size() && shownText[end] != '\n' &&
-                       (std::isspace(static_cast<unsigned char>(shownText[end])) != 0) == white)
-                    end = nextDocumentChar(shownText, end);
-                float width =
-                    font->CalcTextSizeA(size, FLT_MAX, 0, shownText.data() + at, shownText.data() + end).x;
-                if (x > origin.x && x + width > right) {
-                    x = origin.x;
-                    y += line;
-                    if (white) {
-                        at = end;
-                        continue;
-                    }
+                if (at >= wordEnd) {
+                    wordEnd = at;
+                    while (wordEnd < shownText.size() && shownText[wordEnd] != '\n' &&
+                           (std::isspace(static_cast<unsigned char>(shownText[wordEnd])) != 0) == white)
+                        wordEnd = nextDocumentChar(shownText, wordEnd);
                 }
-                if (width > right - x) {
-                    end = at;
-                    width = 0;
-                    while (end < shownText.size() && shownText[end] != '\n') {
-                        const auto next = nextDocumentChar(shownText, end);
-                        const float w = font->CalcTextSizeA(size, FLT_MAX, 0, shownText.data() + end,
-                                                            shownText.data() + next)
-                                            .x;
-                        if (end > at && width + w > right - x)
-                            break;
-                        width += w;
-                        end = next;
-                    }
+                const char *remaining = nullptr;
+                const float limit = std::nextafter(std::max(0.f, right - x), FLT_MAX);
+                float width = font->CalcTextSizeA(size, limit, 0, shownText.data() + at,
+                                                  shownText.data() + wordEnd, &remaining).x;
+                auto end = std::size_t(remaining - shownText.data());
+                if (end < wordEnd && x > origin.x) {
+                    newLine();
+                    if (white)
+                        at = wordEnd;
+                    continue;
+                }
+                if (end == at) { // Even a column narrower than one glyph must make UTF-8 progress.
+                    end = nextDocumentChar(shownText, at);
+                    width = font->CalcTextSizeA(size, FLT_MAX, 0, shownText.data() + at, shownText.data() + end).x;
                 }
                 float sx = x;
                 if (runs.size() == 1 && at == 0 && end == shownText.size()) {
@@ -215,7 +298,7 @@ struct DocumentRenderer {
                         draw->AddLine({sx, y + size * .55f}, {sx + width, y + size * .55f}, color, dp(1));
                     s.hits.push_back({bounds, shownText.substr(at, end - at),
                                       r.sourceBegin + std::min(at, r.sourceEnd - r.sourceBegin),
-                                      r.sourceBegin + std::min(end, r.sourceEnd - r.sourceBegin)});
+                                      r.sourceBegin + std::min(end, r.sourceEnd - r.sourceBegin), font, size});
                 }
                 if ((hidden || !r.target.empty()) && !white) {
                     ScopedID wordId{int(at)};
@@ -239,27 +322,68 @@ struct DocumentRenderer {
                 x += width;
                 at = end;
                 any = true;
-                if (at < shownText.size() && x >= right) {
-                    x = origin.x;
-                    y += line;
-                }
+                if (at < wordEnd)
+                    newLine();
             }
         }
         if (any)
-            ImGui::Dummy({std::max(1.f, x - origin.x), y - origin.y + line});
+            ImGui::Dummy({std::max(1.f, x - origin.x), std::floor(below + line)});
+    }
+    // Whether the height of a block only depends on its text and the layout. Media, link cards and
+    // the columns of a table can change it at any time.
+    bool steady(const DocumentBlock &b) const {
+        const bool cards = o.linkPreviews && o.services && o.services->preview;
+        return b.kind != DocumentBlockKind::table &&
+               std::none_of(b.inlines.begin(), b.inlines.end(), [&](const auto &r) {
+                   return r.kind == DocumentInlineKind::image || (cards && !r.target.empty());
+               });
+    }
+    // The last block that starts at or before the source line of `offset`.
+    std::size_t blockAt(std::size_t offset) const {
+        const auto line = std::min(doc.markdown().find('\n', offset), doc.markdown().size());
+        std::size_t found = 0;
+        for (std::size_t n = 0; n < doc.blocks().size(); ++n)
+            if (doc.blocks()[n].sourceBegin <= std::min(line, doc.blocks()[n].sourceEnd))
+                found = n;
+        return found;
     }
     void content() {
         s.codeViews.resize(doc.blocks().size());
         s.hits.clear();
         s.anchors.clear();
+        auto sought = std::string::npos;
+        if (s.scrolledSource != o.scrollToSource) {
+            s.scrolledSource = o.scrollToSource;
+            if (o.scrollToSource < doc.markdown().size())
+                sought = blockAt(o.scrollToSource);
+        }
+        auto &known = s.layout;
+        updateLayout(known, doc, o.breaks);
+        // Drag selection and keyboard navigation look at the blocks outside the view too, and a code
+        // block that has the focus must stay alive.
+        const bool all = s.selecting || GImGui->NavAnyRequest || GImGui->NavActivateId;
+        auto *window = ImGui::GetCurrentWindow();
+        // Page Up/Down moves between items when the window has some, even out of sight.
+        if (known.interactive)
+            window->DC.NavLayersActiveMaskNext |= 1 << window->DC.NavLayerCurrent;
+        const bool childFocused = GImGui->NavWindow && GImGui->NavWindow != window &&
+                                  ImGui::IsWindowWithinBeginStackOf(GImGui->NavWindow, window);
         for (std::size_t n = 0; n < doc.blocks().size(); ++n) {
             const auto &b = doc.blocks()[n];
-            ScopedID block{int(n)};
+            const auto top = ImGui::GetCursorScreenPos();
             if (!b.anchor.empty())
                 s.anchors[b.anchor] = ImGui::GetCursorPosY();
-            if (o.scrollToSource != std::string::npos && o.scrollToSource >= b.sourceBegin &&
-                o.scrollToSource <= b.sourceEnd)
+            if (n == sought)
                 ImGui::SetScrollHereY(0);
+            // Layout rounds positions down: a height only holds from a whole one.
+            const bool whole = top.y == std::floor(top.y);
+            if (!all && whole && !(childFocused && b.kind == DocumentBlockKind::code) &&
+                outOfView(top.y, known.heights[n])) {
+                ImGui::SetCursorScreenPos({top.x, top.y + known.heights[n]});
+                space(5);
+                continue;
+            }
+            ScopedID block{int(n)};
             const float indent = dp(float(std::max(0, b.indent - 1)) * 18 + float(b.quoteDepth) * 12);
             if (indent > 0)
                 ImGui::Indent(indent);
@@ -363,67 +487,152 @@ struct DocumentRenderer {
             }
             if (indent > 0)
                 ImGui::Unindent(indent);
+            known.heights[n] = whole && steady(b) ? ImGui::GetCursorScreenPos().y - top.y : -1.f;
             space(5);
         }
     }
+    // Text of a source range as it reads, not as it is wrapped: a list keeps its markers when the
+    // range spans several blocks, a table gives tabs and lines.
+    std::string selectedText(std::size_t low, std::size_t high) const {
+        const auto collect = [&](const std::vector<DocumentInline> &runs) {
+            std::string out;
+            for (const auto &r : runs) {
+                if (r.sourceEnd <= low || r.sourceBegin >= high || r.kind == DocumentInlineKind::image ||
+                    ((r.style & documentSpoiler) && !s.spoilers.count(r.spoiler)))
+                    continue;
+                if (r.kind == DocumentInlineKind::softBreak && !o.breaks) {
+                    out += ' ';
+                    continue;
+                }
+                const auto a = std::min(r.text.size(), low > r.sourceBegin ? low - r.sourceBegin : 0);
+                const auto z =
+                    high >= r.sourceEnd ? r.text.size() : std::min(r.text.size(), high - r.sourceBegin);
+                out += r.text.substr(a, z > a ? z - a : 0);
+            }
+            return out;
+        };
+        std::vector<std::pair<const DocumentBlock *, std::string>> parts;
+        for (const auto &b : doc.blocks()) {
+            if (b.sourceBegin > b.sourceEnd || b.sourceEnd <= low || b.sourceBegin >= high)
+                continue;
+            std::string text;
+            if (b.kind == DocumentBlockKind::code) {
+                // It has a selection of its own; here it is only part of a larger one.
+                if (b.sourceBegin >= low && b.sourceEnd <= high)
+                    text = b.text.substr(0, b.text.find_last_not_of("\r\n") + 1);
+            } else if (b.kind == DocumentBlockKind::table) {
+                for (const auto &row : b.cells) {
+                    std::string cells;
+                    bool any = false;
+                    for (std::size_t n = 0; n < row.size(); ++n) {
+                        const auto cell = collect(row[n]);
+                        any |= !cell.empty();
+                        cells += (n ? "\t" : "") + cell;
+                    }
+                    if (any)
+                        text += (text.empty() ? "" : "\n") + cells;
+                }
+            } else
+                text = collect(b.inlines);
+            if (!text.empty())
+                parts.emplace_back(&b, std::move(text));
+        }
+        if (parts.size() == 1)
+            return parts.front().second;
+        std::string out;
+        const DocumentBlock *previous = nullptr;
+        int base = 0, depth = -1; // of the list: its first item may already be a nested one
+        for (const auto &[b, text] : parts) {
+            const bool list = b->kind == DocumentBlockKind::list;
+            if (previous)
+                out += list && previous->kind == DocumentBlockKind::list ? "\n" : "\n\n";
+            if (list) {
+                base = depth < 0 ? b->indent : std::min(base, b->indent);
+                depth = std::min(depth + 1, b->indent - base);
+                out += std::string(std::size_t(depth) * 4, ' ') +
+                       (b->number ? std::to_string(b->number) + ". " : "- ") +
+                       (b->task ? b->checked ? "[x] " : "[ ] " : "");
+            } else if (!b->indent)
+                depth = -1;
+            out += text;
+            previous = b;
+        }
+        return out;
+    }
     void selection() {
-        if (!o.selection)
+        if (!o.selection) {
+            s.selecting = false;
             return;
+        }
         auto &io = ImGui::GetIO();
+        s.selecting = s.selecting && s.selectionClickTime == io.MouseClickedTime[0] &&
+                      (ImGui::IsMouseDown(0) || ImGui::IsMouseReleased(0));
+        const bool pressed = ImGui::IsMouseClicked(0) && ImGui::IsWindowHovered();
         const DocumentHit *near = nullptr;
-        float best = FLT_MAX;
-        for (const auto &h : s.hits) {
-            const float dx = std::max({h.bounds.min.x - io.MousePos.x, 0.f, io.MousePos.x - h.bounds.max.x}),
-                        dy = std::max({h.bounds.min.y - io.MousePos.y, 0.f, io.MousePos.y - h.bounds.max.y});
-            const float d = dx * dx + 16 * dy * dy;
-            if (d < best) {
-                near = &h;
-                best = d;
+        if (pressed || s.selecting) {
+            float bestY = FLT_MAX, bestX = FLT_MAX;
+            for (const auto &h : s.hits) {
+                if (hitDocument(h.bounds, io.MousePos) && ImGui::IsMouseHoveringRect(h.bounds.min, h.bounds.max)) {
+                    near = &h;
+                    break;
+                }
+                if (s.selecting) {
+                    const float dx = std::max({h.bounds.min.x - io.MousePos.x, 0.f, io.MousePos.x - h.bounds.max.x});
+                    const float dy = std::max({h.bounds.min.y - io.MousePos.y, 0.f, io.MousePos.y - h.bounds.max.y});
+                    if (dy < bestY || (dy == bestY && dx < bestX)) {
+                        near = &h;
+                        bestY = dy;
+                        bestX = dx;
+                    }
+                }
             }
         }
-        std::size_t at = 0;
-        if (near) {
+        if (s.selecting && !s.hits.empty() && io.MousePos.y < s.hits.front().bounds.min.y) {
+            s.selectionEnd = s.hits.front().begin;
+        } else if (s.selecting && !s.hits.empty() && io.MousePos.y >= s.hits.back().bounds.max.y) {
+            s.selectionEnd = s.hits.back().end;
+        } else if (near) {
             float width = 0;
             std::size_t index = 0;
             while (index < near->text.size()) {
                 const auto next = nextDocumentChar(near->text, index);
-                const float w = ImGui::CalcTextSize(near->text.data() + index, near->text.data() + next).x;
+                const float w = near->font->CalcTextSizeA(near->fontSize, FLT_MAX, 0, near->text.data() + index,
+                                                          near->text.data() + next).x;
                 if (io.MousePos.x < near->bounds.min.x + width + w * .5f)
                     break;
                 width += w;
                 index = next;
             }
-            at = near->begin + std::min(index, near->end - near->begin);
+            s.selectionEnd = near->begin + std::min(index, near->end - near->begin);
+            if (pressed) {
+                s.selectionBegin = s.selectionEnd;
+                s.selectionClickTime = io.MouseClickedTime[0];
+                s.selecting = true;
+            }
+        } else if (pressed) {
+            s.selectionBegin = s.selectionEnd = 0;
         }
-        if (hovered() && ImGui::IsMouseClicked(0) && near) {
-            s.selectionBegin = s.selectionEnd = at;
-            s.selecting = true;
-        }
-        if (s.selecting && ImGui::IsMouseDown(0) && near)
-            s.selectionEnd = at;
-        if (!ImGui::IsMouseDown(0))
+        if (ImGui::IsMouseReleased(0))
             s.selecting = false;
+        if (s.selectionBegin == s.selectionEnd)
+            return;
         const auto low = std::min(s.selectionBegin, s.selectionEnd),
                    high = std::max(s.selectionBegin, s.selectionEnd);
-        float previousY = -FLT_MAX;
         for (const auto &h : s.hits)
             if (h.end > low && h.begin < high) {
                 const auto a = std::min(h.text.size(), low > h.begin ? low - h.begin : 0),
                            b = std::min(h.text.size(), high - h.begin);
                 if (b <= a)
                     continue;
-                const float x = ImGui::CalcTextSize(h.text.data(), h.text.data() + a).x,
-                            w = ImGui::CalcTextSize(h.text.data() + a, h.text.data() + b).x;
+                const float x = h.font->CalcTextSizeA(h.fontSize, FLT_MAX, 0, h.text.data(), h.text.data() + a).x,
+                            w = h.font->CalcTextSizeA(h.fontSize, FLT_MAX, 0, h.text.data() + a, h.text.data() + b).x;
                 ImGui::GetWindowDrawList()->AddRectFilled({h.bounds.min.x + x, h.bounds.min.y},
                                                           {h.bounds.min.x + x + w, h.bounds.max.y},
                                                           alpha(palette().selection, .5f));
-                if (previousY != h.bounds.min.y && !result.selection.empty())
-                    result.selection += '\n';
-                result.selection += h.text.substr(a, b - a);
-                previousY = h.bounds.min.y;
             }
-        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && io.KeyCtrl &&
-            ImGui::IsKeyPressed(ImGuiKey_C) && !result.selection.empty())
+        result.selection = selectedText(low, high);
+        if (ImGui::IsWindowFocused() && io.KeyCtrl && !io.KeyAlt && ImGui::IsKeyPressed(ImGuiKey_C) &&
+            !result.selection.empty())
             ImGui::SetClipboardText(result.selection.c_str());
     }
 };

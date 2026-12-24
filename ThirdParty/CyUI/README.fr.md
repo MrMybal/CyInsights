@@ -12,7 +12,7 @@
     </td>
     <td width="300" align="right" valign="top">
       <p><sub>Licence de la bibliothèque</sub><br><a href="LICENSE"><strong>MIT</strong></a></p>
-      <p><sub>Versions</sub><br><a href="VERSION.fr.md"><strong>Bibliothèque 1.2.0</strong><br><strong>Démo 1.2.0</strong></a><br><strong>EN DÉVELOPPEMENT</strong></p>
+      <p><sub>Versions</sub><br><a href="VERSION.fr.md"><strong>Bibliothèque 1.3.0</strong><br><strong>Démo 1.2.0</strong></a><br><strong>EN DÉVELOPPEMENT</strong></p>
       <p><a href="https://github.com/MrMybal/CyUI/releases/download/v1.2.0/CyUI-Demo-1.2.0-windows-x64.zip"><strong>Télécharger la démo</strong></a><br><sub>Windows x64 · portable</sub></p>
     </td>
   </tr>
@@ -25,11 +25,11 @@ pour les développeurs d’éditeurs de bureau, de logiciels créatifs et d’ou
 techniques. Construisez une interface cohérente en C++ ou en Python, en partant
 de Core et en sélectionnant les modules utiles à votre application.
 
-> **EN DÉVELOPPEMENT · Bibliothèque 1.2.0 · Démo 1.2.0**
+> **EN DÉVELOPPEMENT · Bibliothèque 1.3.0 · Démo 1.2.0**
 >
 > Essayez la galerie Windows publiée, puis intégrez la bibliothèque à votre
-> application. Les sources actuelles incluent le manuel bilingue CyDoc ; la démo
-> publiée est un instantané antérieur. Consultez les [notes de version et limites documentées](VERSION.fr.md).
+> application. L’archive portable inclut le manuel CyDoc bilingue complet.
+> Consultez les [notes de version et limites documentées](VERSION.fr.md).
 
 [![Widgets CyUI, contrôles audio, disposition ancrée et inspecteur dans le thème Gris moyen](docs/screenshots/mid-grey.png)](docs/screenshots/mid-grey.png)
 
@@ -69,7 +69,7 @@ L’onglet **Enveloppes** (38) présente les courbes ADSR/AHDSR fournies par l�
 leurs phases et les repères de lecture. `cyui::envelope`, dans AudioViews, utilise
 le remplissage partagé de Plots, également accessible par `cyui::drawCurveFill`
 dans un canevas personnalisé. Soutien nul, points répétés et passages par zéro
-sont pris en charge. Voir la [recette C++](docs/AI_GUIDE.md#envelopes-and-reusable-curve-fills).
+sont pris en charge. Voir la [recette C++](Documentation/Documentation.html#/fr/module-recipes/envelopes-and-reusable-curve-fills).
 
 ![Analyse audio : spectrogramme, LUFS, EQ et phase, dynamique, crête vraie et corrélation](docs/screenshots/audio-analysis.png)
 
@@ -110,6 +110,12 @@ d’annulation.
 
 ![Panneau de propriétés avec aperçu de matériau et groupes identité, surface, texture et rendu](docs/screenshots/details-inspector.png)
 
+`DataView` permet de trier, filtrer et modifier de grands tableaux de données
+typées. Il masque les colonnes de mots de passe et les enregistrements qui en
+contiennent. Les cellules correspondantes restent vides à la copie. Si vous
+ajoutez une action Copier, [passez les définitions de colonnes](Documentation/Documentation.html#/fr/editor-tools/views)
+pour appliquer les mêmes règles.
+
 #### Édition et comparaison de code
 
 `Code` fournit les vues de sources avec coloration syntaxique et annotations.
@@ -120,6 +126,10 @@ surface de défilement commune aux deux colonnes, pour conserver l’alignement
 des lignes avec la molette, le pavé tactile et les barres de défilement.
 Les longues lignes partagent un décalage horizontal tandis que leurs numéros
 restent visibles. Consultez le [guide Diff](Documentation/Documentation.html#/fr/diff).
+
+À partir de 256 Kio, `CodeEditor` attend une pause dans la saisie pour actualiser
+la coloration syntaxique. Si l’application charge le fichier par portions,
+utilisez [PagedCodeEditor](Documentation/Documentation.html#/fr/paged-code).
 
 ![Code et CodeEditor : source annotée et document C++ éditable](docs/screenshots/code-editor.png)
 
@@ -197,8 +207,9 @@ Les thèmes peuvent être édités et enregistrés au format `.cytheme`.
 | --- | --- | --- |
 | ![Contrôles CyUI dans le thème Gris clair](docs/screenshots/light-grey.png) | ![Contrôles CyUI dans le thème Violet](docs/screenshots/violet.png) | ![Contrôles CyUI dans le thème Bleu nuit](docs/screenshots/navy.png) |
 
-Les polices et icônes sont chargées depuis le système d’exploitation ou les
-fichiers fournis par l’application, sans redistribution. Fournissez des polices
+Les vues de code utilisent la police [JetBrains Mono](third_party/jetbrains-mono/OFL.txt)
+fournie avec CyUI. Les autres polices et icônes proviennent du système
+d’exploitation ou de l’application hôte. Fournissez des polices
 et solutions de repli adaptées aux plateformes et écritures prises en charge.
 Thème, DPI, polices et notifications appartiennent à chaque contexte ImGui ;
 initialisez chaque contexte séparément.
@@ -224,10 +235,12 @@ Les dépendances entre modules sont sélectionnées automatiquement ; par exempl
 | `CyUI::Diff` | Comparaisons unifiées/côte à côte, différences dans les lignes et navigation entre blocs modifiés |
 | `CyUI::Inspector` | Propriétés typées, validation et brouillons de modification |
 | `CyUI::Assets` | Arborescences, grilles/listes, vignettes, filtrage et glisser-déposer |
-| `CyUI::Images` | Navigation dans les images, damier, recadrage et points de dégradé |
+| `CyUI::Images` | Navigation, comparaison A/B synchronisée, annotations, recadrage et dégradés |
 | `CyUI::Viewport` | Surfaces de scène rendues par l’hôte, caméra orbitale et contrôles de transformation 2D |
 | `CyUI::Commands` | Palette de commandes au clavier avec recherche |
 | `CyUI::Diagnostics` | Journaux à taille limitée, filtres et navigation dans les diagnostics |
+| `CyUI::Terminal` | Terminal VT intégrable avec historique, sélection et connexion au shell gérée par l’application |
+| `CyUI::HexView` | Vue hex/ASCII virtualisée en lecture seule, sélection et surbrillance de plages |
 | `CyUI::DocumentViews` | Markdown/GFM natif, images, spoilers, tâches, tableaux et conversations |
 | `CyUI::DocumentEditor` | Éditeur Direct/Source/Côte à côte/Lecture |
 | `CyUI::DocumentIO` | Tampons Markdown/CyMD, presse-papiers HTML |
@@ -266,6 +279,8 @@ la navigation en direct.
 
 ### Lire le manuel local
 
+Le manuel CyDoc **0.2.0** propose un [premier panneau guidé](Documentation/Documentation.html#/fr/integration/first-panel), un [parcours Python](Documentation/Documentation.html#/fr/python/gallery) et un [dépannage par symptôme](Documentation/Documentation.html#/fr/troubleshooting). Arborescence et liens Précédent/Suivant guident la lecture ; les schémas possèdent une explication textuelle et un agrandissement dans la fenêtre. Voir les [commandes du lecteur et l’aide contextuelle](Documentation/Documentation.html#/fr/help/reader).
+
 Ouvrez [Documentation/Documentation.html](Documentation/Documentation.html#/fr/overview)
 depuis les sources récupérées ou une distribution compilée avec les sources
 actuelles. Conservez tout le dossier `Documentation/`. Le véritable lecteur
@@ -273,11 +288,10 @@ CyDoc fournit navigation anglais/français, recherche, recettes API et
 agrandissement des images dans la fenêtre. La lecture ne nécessite ni serveur,
 ni CDN, ni compte, ni connexion Internet.
 
-Dans les builds actuels, **Aide → Documentation** ou **F1** ouvre le manuel dans
+Dans la démo portable et les builds actuels, **Aide → Documentation** ou **F1** ouvre le manuel dans
 la langue de la démo. La galerie Python fournit aussi une aide contextuelle.
 Sur GitHub, le lien du fichier HTML ouvre son aperçu source ; ouvrez le fichier
-HTML téléchargé dans un navigateur pour lire le manuel. L’ancien ZIP 1.2.0
-publié précède cette intégration de l’aide.
+HTML téléchargé dans un navigateur pour lire le manuel.
 
 ## Sources, compilation et bibliothèques nécessaires
 
@@ -458,6 +472,21 @@ tests natifs, Python, Web et Unreal du dépôt.
 
 </details>
 
+### Refaire l’archive d’un build Windows validé
+
+Pour actualiser l’archive de la démo sans recompiler son exécutable, fournissez
+explicitement le binaire conservé et sa version de release :
+
+```sh
+python tools/package_demo.py --reuse-executable build/cyui_demo.exe --version 1.2.0
+```
+
+Le script inclut le manuel hors ligne et les notices actuels, vérifie le ZIP,
+effectue le rendu de la démo extraite dans les deux langues et les cinq thèmes,
+puis écrit les empreintes. `build-info.json` enregistre l’empreinte du binaire et
+le commit du paquetage ; le commit source du binaire conservé reste non renseigné
+lorsqu’il est inconnu. Sans ces options, le script recompile les sources actuelles.
+
 ### Régénérer la documentation
 
 ```sh
@@ -506,7 +535,7 @@ les polices du système d’exploitation.
 
 | Bibliothèque · sources | Licence · texte | Utilisation / périmètre |
 | --- | --- | --- |
-| [CyDoc 0.1.0](https://github.com/MrMybal/CyDoc) | [MIT](Documentation/DocData/CyDoc-LICENSE.txt) | Lecteur hors ligne distribué avec les modules image et gallery. |
+| [CyDoc 0.2.0](https://github.com/MrMybal/CyDoc) | [MIT](Documentation/DocData/CyDoc-LICENSE.txt) | Lecteur hors ligne distribué avec les modules image et gallery. |
 | [marked 17.0.6](https://github.com/markedjs/marked) | [MIT](https://github.com/markedjs/marked/blob/v17.0.6/LICENSE.md) | Compilation Markdown lors de la génération. |
 | [PrismJS 1.30.0](https://github.com/PrismJS/prism) | [MIT](https://github.com/PrismJS/prism/blob/v1.30.0/LICENSE) | Coloration syntaxique lors de la génération. |
 | [esbuild 0.25.12](https://github.com/evanw/esbuild) | [MIT](https://github.com/evanw/esbuild/blob/v0.25.12/LICENSE.md) | Assemblage du lecteur lors de la génération. |

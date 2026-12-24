@@ -4,36 +4,70 @@
 
 namespace cyui {
 namespace {
+// End of what starts at `at` and reads the same in a chat: an escape, code, a web address, the
+// destination of a link or a tag; `at` itself for ordinary text.
+std::size_t chatLiteral(const std::string &source, std::size_t at) {
+    const char c = source[at];
+    if (c == '\\')
+        return std::min(at + 2, source.size());
+    if (c == '`' || (c == '~' && (at == 0 || source[at - 1] == '\n') && source.compare(at, 3, "~~~") == 0)) {
+        auto end = at + 1;
+        while (end < source.size() && source[end] == c)
+            ++end;
+        const auto close = source.find(source.substr(at, end - at), end);
+        return close == std::string::npos ? source.size() : close + end - at;
+    }
+    if (source.compare(at, 7, "http://") == 0 || source.compare(at, 8, "https://") == 0) {
+        auto end =
+            std::min({source.find_first_of(" \t\r\n<>|*`\"", at), source.find("](", at), source.size()});
+        // Neither the punctuation of the sentence nor the marks that close a style belong to it.
+        std::string_view url(source.data() + at, end - at);
+        while (std::string_view(".,:;!?'~").find(url.back()) != std::string_view::npos ||
+               (url.back() == ')' && url.find('(') == std::string_view::npos))
+            url.remove_suffix(1);
+        std::size_t pairs = 0;
+        for (auto pair = url.find("__"); pair != std::string_view::npos; pair = url.find("__", pair + 2))
+            ++pairs;
+        if (pairs % 2 && url.substr(url.size() - 2) == "__")
+            url.remove_suffix(2);
+        return at + url.size();
+    }
+    if (source.compare(at, 2, "](") == 0 ||
+        (c == '<' && at + 1 < source.size() &&
+         (source[at + 1] == '/' || std::isalpha(static_cast<unsigned char>(source[at + 1]))))) {
+        int depth = 0;
+        for (auto end = at + (c == ']'); end < source.size() && source[end] != '\n'; ++end)
+            if (source[end] == '\\')
+                ++end;
+            else if (source[end] == (c == ']' ? '(' : '<'))
+                ++depth;
+            else if (source[end] == (c == ']' ? ')' : '>') && --depth == 0)
+                return end + 1;
+    }
+    return at;
+}
 // Discord uses double underscores for underline. Normalize that chat-only syntax while
-// retaining the host's original Markdown for edit/copy. Code spans/fences stay untouched.
+// retaining the host's original Markdown for edit/copy.
 std::string chatMarkup(const std::string &source) {
     std::string out;
     for (std::size_t at = 0; at < source.size();) {
-        if (source[at] == '\\' && at + 1 < source.size()) {
-            out.append(source, at, 2);
-            at += 2;
-            continue;
-        }
-        if (source[at] == '`' ||
-            (source[at] == '~' && (at == 0 || source[at - 1] == '\n') && source.compare(at, 3, "~~~") == 0)) {
-            auto end = at + 1;
-            while (end < source.size() && source[end] == source[at])
-                ++end;
-            const auto close = source.find(source.substr(at, end - at), end);
-            end = close == std::string::npos ? source.size() : close + end - at;
-            out.append(source, at, end - at);
+        if (const auto end = chatLiteral(source, at); end != at) {
+            const auto part = source.substr(at, end - at);
+            // Markdown would take the underscores of a bare address for a style.
+            const bool bare = part[0] == 'h' && part.find("__") != std::string::npos;
+            out += bare && source.compare(end, 2, "](") != 0 ? '<' + part + '>' : part;
             at = end;
             continue;
         }
         if (source.compare(at, 2, "__") == 0 && at + 2 < source.size() &&
             !std::isspace(static_cast<unsigned char>(source[at + 2]))) {
-            auto end = source.find("__", at + 2);
-            while (end != std::string::npos && end && source[end - 1] == '\\')
-                end = source.find("__", end + 2);
-            if (end != std::string::npos && end > at + 2 &&
+            auto end = at + 2;
+            while (end < source.size() && source.compare(end, 2, "__") != 0)
+                end = std::max(end + 1, chatLiteral(source, end));
+            if (end < source.size() && end > at + 2 &&
                 !std::isspace(static_cast<unsigned char>(source[end - 1]))) {
                 out += "<u>";
-                out.append(source, at + 2, end - at - 2);
+                out += chatMarkup(source.substr(at + 2, end - at - 2));
                 out += "</u>";
                 at = end + 2;
                 continue;
@@ -208,7 +242,7 @@ TranscriptResult transcript(const char *id, TranscriptState &s, const Transcript
             s.heightIndex[capacity] = total;
     }
     s.scrollMax = std::max(0.0, transcriptPrefix(s, source.count) - height);
-    const bool following = s.jumpToBottom || (s.follow && bottom);
+    const bool settling = s.jumpToBottom, following = settling || (s.follow && bottom);
     if (following)
         s.scroll = s.scrollMax;
     if (identity && !following)
@@ -223,11 +257,14 @@ TranscriptResult transcript(const char *id, TranscriptState &s, const Transcript
             target = cached->second.index;
         s.scrollTo = 0;
     }
-    if (target < source.count) {
+    const bool seeking = target < source.count;
+    if (seeking) {
         s.scroll = transcriptPrefix(s, target);
-        s.scrollTo = 0;
         s.scrollToIndex = std::string::npos;
     }
+    const auto wanted = std::clamp(s.scroll, 0.0, s.scrollMax);
+    const auto startMax = s.scrollMax;
+    bool endPressed = false;
     const auto scrollId = ImGui::GetID("##scroll");
     const auto *hoveredWindow = GImGui->HoveredWindow;
     const auto wheel = ImGui::GetIO().MouseWheel;
@@ -245,8 +282,10 @@ TranscriptResult transcript(const char *id, TranscriptState &s, const Transcript
             s.scroll += height;
         if (ImGui::IsKeyPressed(ImGuiKey_Home))
             s.scroll = 0;
-        if (ImGui::IsKeyPressed(ImGuiKey_End))
+        if (ImGui::IsKeyPressed(ImGuiKey_End)) {
             s.scroll = s.scrollMax;
+            endPressed = true;
+        }
     }
     s.scroll = std::clamp(s.scroll, 0.0, s.scrollMax);
     const auto initialScroll = s.scroll;
@@ -258,6 +297,7 @@ TranscriptResult transcript(const char *id, TranscriptState &s, const Transcript
     if (scroll != ImS64(s.scroll))
         s.scroll = double(scroll);
     const bool keepBottom = following && s.scroll >= s.scrollMax - dp(8) && initialScroll == s.scroll;
+    const bool moved = s.scroll != wanted; // by the user
     const auto first = transcriptRow(s, source.count, s.scroll);
     const auto visibleEnd = source.count ? transcriptRow(s, source.count, s.scroll + height) + 1 : 0;
     const auto requestFirst = first > options.prefetchRows ? first - options.prefetchRows : 0;
@@ -269,13 +309,29 @@ TranscriptResult transcript(const char *id, TranscriptState &s, const Transcript
         s.requestedCount = requestEnd - requestFirst;
     }
     ++s.frame;
+    // Rows that come in above the ones on screen must not push them away once their real height is
+    // known.
+    const auto anchored = !reset && !following && !seeking && s.firstVisible < visibleEnd && s.scroll > 0
+                              ? s.firstVisible
+                              : std::size_t(0);
+    const int vertices = window->DrawList->VtxBuffer.Size;
     s.hovered = 0;
     s.fetched = 0;
     s.firstVisible = s.lastVisible = first;
-    float y = origin.y + float(transcriptPrefix(s, first) - s.scroll);
+    // From a whole pixel, or the height of a row would change with the scroll position.
+    float y = std::floor(origin.y + float(transcriptPrefix(s, first) - s.scroll));
+    // GetContentRegionAvail() also drives Markdown wrapping, child widgets and tables.
+    // Give layout the same right edge as drawing and hit testing.
+    const auto contentRight = window->ContentRegionRect.Max.x, workRight = window->WorkRect.Max.x;
+    window->ContentRegionRect.Max.x = window->WorkRect.Max.x = origin.x + width;
     ImGui::PushClipRect(origin, {origin.x + width, origin.y + height}, true);
-    const auto savedClip = window->ClipRect;
-    window->ClipRect.ClipWith({origin, {origin.x + width, origin.y + height}});
+    if (ImGui::IsMouseClicked(0) && ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows) &&
+        ImGui::IsMouseHoveringRect(origin, {origin.x + width, origin.y + height})) {
+        for (auto &view : s.views) {
+            view.second.selectionBegin = view.second.selectionEnd = 0;
+            view.second.selecting = false;
+        }
+    }
     for (std::size_t n = first; n < source.count && y < origin.y + height; ++n) {
         ImGui::SetCursorScreenPos({origin.x, y});
         ++s.fetched;
@@ -460,12 +516,24 @@ TranscriptResult transcript(const char *id, TranscriptState &s, const Transcript
         ImGui::SetCursorScreenPos({start.x, end.y + dp(8)});
         ImGui::Dummy({width, 0});
         const auto measured = std::max(dp(32), ImGui::GetCursorPosY() - top);
+        const auto expected = transcriptPrefix(s, n + 1) - transcriptPrefix(s, n);
         transcriptMeasure(s, n, measured);
-        s.heights[m.id] = {measured, signature, n, s.frame, m.role, m.content.substr(0, 70)};
-        y = start.y + measured;
+        const float shift = n < anchored ? float(measured - expected) : 0.f;
+        if (std::abs(shift) >= .01f) {
+            for (int v = vertices; v < draw->VtxBuffer.Size; ++v)
+                draw->VtxBuffer[v].pos.y -= shift;
+            s.scroll += shift;
+        }
+        auto preview = std::min<std::size_t>(70, m.content.size());
+        while (preview && preview < m.content.size() &&
+               (static_cast<unsigned char>(m.content[preview]) & 0xc0) == 0x80)
+            --preview;
+        s.heights[m.id] = {measured, signature, n, s.frame, m.role, m.content.substr(0, preview)};
+        y = start.y + measured - shift;
     }
-    window->ClipRect = savedClip;
     ImGui::PopClipRect();
+    window->ContentRegionRect.Max.x = contentRight;
+    window->WorkRect.Max.x = workRight;
     // Only local viewport coordinates reach ImGui. Logical history offsets stay in doubles/64-bit
     // scrollbar values, avoiding float precision loss in histories tens of millions of pixels tall.
     window->DC.CursorMaxPos.y = origin.y;
@@ -476,7 +544,14 @@ TranscriptResult transcript(const char *id, TranscriptState &s, const Transcript
         s.scroll = s.scrollMax;
     else
         s.scroll = std::clamp(s.scroll, 0.0, s.scrollMax);
-    s.jumpToBottom = false;
+    // Heights are estimates until a row is drawn: go on until the target stops moving.
+    if (seeking && !moved) {
+        const auto goal = std::clamp(transcriptPrefix(s, target), 0.0, s.scrollMax);
+        if (std::abs(goal - s.scroll) > .5)
+            s.scrollToIndex = target;
+        s.scroll = goal;
+    }
+    s.jumpToBottom = endPressed || (settling && !moved && std::abs(s.scrollMax - startMax) > .5);
     s.count = source.count;
     ImGui::EndChild();
     for (auto &view : s.views) {
@@ -506,8 +581,7 @@ int composerCallback(ImGuiInputTextCallbackData *data) {
 void composerReplace(MessageComposerState &s, const std::string &open, const std::string &close) {
     const auto a = std::min(std::size_t(std::max(0, std::min(s.first, s.last))), s.text.size());
     const auto b = std::min(std::size_t(std::max(0, std::max(s.first, s.last))), s.text.size());
-    if (a >= open.size() && s.text.compare(a - open.size(), open.size(), open) == 0 &&
-        s.text.compare(b, close.size(), close) == 0) {
+    if (delimited(s.text, a, b, open, close)) {
         s.text.erase(b, close.size());
         s.text.erase(a - open.size(), open.size());
         s.first = int(a - open.size());
@@ -546,7 +620,7 @@ MessageComposerResult messageComposer(const char *id, MessageComposerState &s, I
             result.cancelled = true;
             ImGui::SetKeyOwner(ImGuiKey_Escape, ImGui::GetID("##cancel"), ImGuiInputFlags_LockThisFrame);
         }
-        if (io.KeyCtrl || io.KeySuper) {
+        if ((io.KeyCtrl || io.KeySuper) && !io.KeyAlt) { // AltGr is Ctrl+Alt
             if (ImGui::IsKeyPressed(ImGuiKey_B, false))
                 composerReplace(s, "**", "**");
             if (ImGui::IsKeyPressed(ImGuiKey_I, false))
@@ -563,8 +637,10 @@ MessageComposerResult messageComposer(const char *id, MessageComposerState &s, I
                         const auto b = std::min(std::max(0, std::max(s.first, s.last)), int(s.text.size()));
                         s.text.replace(std::size_t(a), std::size_t(b - a), replacement);
                         s.first = s.last = a + int(replacement.size());
-                        if (auto *input = ImGui::GetInputTextState(s.input))
-                            input->ReloadUserBufAndMoveToEnd();
+                        if (auto *input = ImGui::GetInputTextState(s.input)) {
+                            input->ReloadUserBufAndKeepSelection();
+                            input->ReloadSelectionStart = input->ReloadSelectionEnd = s.first;
+                        }
                     }
                     ImGui::SetKeyOwner(ImGuiKey_V, ImGui::GetID("##paste"), ImGuiInputFlags_LockThisFrame);
                 }

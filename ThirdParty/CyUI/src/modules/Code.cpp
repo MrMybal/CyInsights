@@ -167,34 +167,47 @@ ImU32 tokenColor(TokenRole role, ImU32 background) {
     return p.text;
 }
 void paintCodeLine(ImDrawList *d, ImVec2 p, const CodeLine &line, ImU32 background) {
-    std::vector<std::size_t> cuts{0, line.text.size()};
-    for (const auto &span : line.spans) {
-        cuts.push_back(std::min(span.start, line.text.size()));
-        cuts.push_back(std::min(span.start + span.length, line.text.size()));
-    }
-    for (const auto &span : line.overlays) {
-        cuts.push_back(std::min(span.start, line.text.size()));
-        cuts.push_back(std::min(span.start + span.length, line.text.size()));
-    }
-    std::sort(cuts.begin(), cuts.end());
-    cuts.erase(std::unique(cuts.begin(), cuts.end()), cuts.end());
-    std::size_t lexical = 0;
-    for (std::size_t i = 1; i < cuts.size(); ++i) {
-        const auto a = cuts[i - 1], b = cuts[i];
-        if (a == b)
-            continue;
-        TokenRole role = TokenRole::text;
-        while (lexical < line.spans.size() && line.spans[lexical].start + line.spans[lexical].length <= a)
-            ++lexical;
-        if (lexical < line.spans.size() && line.spans[lexical].start <= a)
-            role = line.spans[lexical].role;
-        for (const auto &s : line.overlays)
-            if (a >= s.start && a < s.start + s.length)
-                role = s.role;
+    // A minified file is one huge line: stop at the right edge, skip what is left of the clip.
+    const float left = d->GetClipRectMin().x, right = d->GetClipRectMax().x;
+    const auto paint = [&](std::size_t a, std::size_t b, TokenRole role) {
         const char *begin = line.text.data() + a, *end = line.text.data() + b;
-        d->AddText(p, tokenColor(role, background), begin, end);
-        p.x += ImGui::CalcTextSize(begin, end).x;
+        const float next = p.x + ImGui::CalcTextSize(begin, end).x;
+        if (next > left) d->AddText(p, tokenColor(role, background), begin, end);
+        p.x = next;
+    };
+    // Splits [a, b) at the overlay edges; the last overlay wins.
+    const auto piece = [&](std::size_t a, std::size_t b, TokenRole role) {
+        while (a < b && p.x < right) {
+            auto next = b;
+            auto shown = role;
+            for (const auto &s : line.overlays) {
+                const auto end = std::min(s.start + s.length, line.text.size());
+                if (a >= s.start && a < end) { shown = s.role; next = std::min(next, end); }
+                else if (s.start > a) next = std::min(next, s.start);
+            }
+            paint(a, next, shown);
+            a = next;
+        }
+    };
+    std::size_t at = 0;
+    for (const auto &span : line.spans) {
+        if (p.x >= right) return;
+        const auto a = std::min(span.start, line.text.size()), b = std::min(span.start + span.length, line.text.size());
+        piece(at, a, TokenRole::text);
+        piece(std::max(at, a), b, span.role);
+        at = std::max(at, b);
     }
+    piece(at, line.text.size(), TokenRole::text);
+}
+// The line as written: CodeLine::text shows its tabs as spaces.
+static std::string sourceLine(const std::string &text, int line) {
+    std::size_t start = 0;
+    while (line-- > 0)
+        start = text.find('\n', start) + 1;
+    auto end = std::min(text.find('\n', start), text.size());
+    if (end > start && text[end - 1] == '\r')
+        --end;
+    return text.substr(start, end - start);
 }
 CodeViewResult codeViewer(const char *id, CodeViewState &s, const CodeDocument &doc, ImVec2 size,
                           ArrayView<CodeAnnotation> annotations) {
@@ -208,7 +221,7 @@ CodeViewResult codeViewer(const char *id, CodeViewState &s, const CodeDocument &
                     s.matches.push_back(int(i));
         s.searchedRevision = doc.revision();
         s.searchedQuery = s.query;
-        s.match = s.matches.empty() ? -1 : 0;
+        s.match = -1; // "Next" starts at the first match
     }
     if (s.searchBar) {
     ImGui::SetNextItemWidth(-dp(100));
@@ -254,7 +267,7 @@ CodeViewResult codeViewer(const char *id, CodeViewState &s, const CodeDocument &
             if (s.lineNumbers) d->AddText({p.x + dp(5), p.y}, palette().textFaint, number);
             paintCodeLine(d, {p.x + gutter, p.y}, doc.lines()[std::size_t(i)]);
             if (!s.query.empty() && doc.lines()[std::size_t(i)].text.find(s.query) != std::string::npos)
-                d->AddRect({p.x + gutter, p.y}, {p.x + width, p.y + height}, palette().warning, 0, 0, dp(1));
+                detail::strokeRect(d, {p.x + gutter, p.y}, {p.x + width, p.y + height}, palette().warning, 0, dp(1));
             for (std::size_t j = 0; j < annotations.count; ++j)
                 if (annotations[j].line == std::size_t(i)) {
                     d->AddCircleFilled({p.x + gutter - dp(8), p.y + height * .4f}, dp(3),
@@ -266,7 +279,7 @@ CodeViewResult codeViewer(const char *id, CodeViewState &s, const CodeDocument &
                 }
             if (ImGui::BeginPopupContextItem()) {
                 if (ImGui::MenuItem(trLabel("Copy line").c_str()))
-                    ImGui::SetClipboardText(doc.lines()[std::size_t(i)].text.c_str());
+                    ImGui::SetClipboardText(sourceLine(doc.text(), i).c_str());
                 ImGui::EndPopup();
             }
         }

@@ -12,11 +12,18 @@
     "TextEditor.h/.cpp: host-supplied shared syntax roles and validated glyph spans, independent of lexical/completion state.",
     "TextEditor.h: expose a monotonic text revision; reset advances the revision to invalidate cached syntax.",
     "TextEditor.h/.cpp: display-only font scale and Ctrl+wheel zoom shared with Code/Diff; brace-only multiline scope guides.",
-    "TextEditor.h/.cpp: retain supplementary UTF-8 glyph bytes for source edits, clipboard and undo when ImGui uses 16-bit glyphs."
+    "TextEditor.h/.cpp: retain supplementary UTF-8 glyph bytes for source edits, clipboard and undo when ImGui uses 16-bit glyphs.",
+    "TextEditor.cpp: range tables are searched up to their last element, no longer one element past it.",
+    "TextEditor.cpp: positions inside a deleted range move to its start instead of wrapping below zero; adjusting many cursors is no longer quadratic for single-line edits.",
+    "TextEditor.cpp: moving, removing and inserting whole lines works without a final newline and with the caret at column 0.",
+    "TextEditor.cpp: layout changes read the previous row map without looking it up in the new document.",
+    "TextEditor.cpp: Ctrl+X and Ctrl+Delete respect read-only mode; Replace only changes a match and accepts an empty replacement; comment toggling ignores languages without a line comment.",
+    "TextEditor.cpp: a truncated UTF-8 sequence consumes only its invalid byte; case and tab conversions keep 4-byte characters.",
+    "TextEditor.h/.cpp: shared syntax colors stay on their glyphs through edits until the next tokens."
   ],
   "files": {
     "LICENSE": "214dc907ae8db1e78574aca034360192a5bf6d7385bd62b85bd0d404e2d86b68",
-    "TextEditor.cpp": "dbe736c4da0bbb08414179fe53a08f93f6276bed08be75852e6124100bf2677d",
-    "TextEditor.h": "85336bea2dc5c938835f759722d017c9724338f34fc00d479ef5b503af72c22c"
+    "TextEditor.cpp": "cb671075e56b6a1866313d11a08668fd0a7f8bf58ce725954e7df1070e1e5dd7",
+    "TextEditor.h": "7a3e83dcf2ecab2b3b5d9bcc5bad0b0c08d9a065acabbb6b5e174549d3fbb55e"
   }
 }

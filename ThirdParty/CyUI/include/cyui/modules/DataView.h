@@ -36,6 +36,7 @@ struct DataViewState {
     std::uint64_t revision = 0;
     InspectorState editors;
     std::optional<Property> richProperty;
+    std::vector<std::size_t> rowOrder; // last displayed rows; reused while filters and sort still agree
 };
 struct DataCellEdit {
     ItemId row = 0, column = 0;
@@ -57,6 +58,8 @@ struct DataPasteResult {
 CYUI_API std::string dataCellText(const DataCell &);
 CYUI_API std::vector<std::size_t> dataViewRows(ArrayView<DataRow>, const DataViewState &);
 CYUI_API std::string copyDataCells(ArrayView<DataRow>, const DataViewState &);
+// Leaves passwords empty, as whole columns or inside records; pasting them back keeps the existing ones.
+CYUI_API std::string copyDataCells(ArrayView<DataColumn>, ArrayView<DataRow>, const DataViewState &);
 CYUI_API DataPasteResult pasteDataCells(ArrayView<DataColumn>, ArrayView<DataRow>, const DataViewState &,
                                         const std::string &, const DataViewOptions & = {});
 CYUI_API std::vector<DataCellEdit> dataView(const char *id, DataViewState &, ArrayView<DataColumn>,

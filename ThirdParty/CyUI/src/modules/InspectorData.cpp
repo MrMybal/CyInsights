@@ -8,14 +8,22 @@
 namespace cyui {
 namespace {
 using detail::Json;
-std::string key(const Property &p) {
+const std::string &key(const Property &p) {
     return p.key.empty() ? p.label : p.key;
 }
-template <class V> Json encode(const V &value, int depth = 0) {
+// Exported JSON has no non-finite numbers. Text and identity keys accept them: a view cannot refuse to draw.
+template <class V> Json encode(const V &value, int depth = 0, bool nonFinite = false) {
     if (depth > 12)
         throw std::invalid_argument("Property nesting exceeds 12 levels");
+    const auto real = [nonFinite](auto n) {
+        return nonFinite && !std::isfinite(n) ? Json::num(std::isnan(n) ? "nan"
+                                                          : n < 0       ? "-inf"
+                                                                        : "inf")
+                                              : Json::num(n);
+    };
+    const auto nested = [&](const auto &v) { return encode(v, depth + 1, nonFinite); };
     return std::visit(
-        [depth](const auto &v) -> Json {
+        [&](const auto &v) -> Json {
             using T = std::decay_t<decltype(v)>;
             Json j = Json::obj();
             if constexpr (std::is_same_v<T, bool>) {
@@ -26,7 +34,7 @@ template <class V> Json encode(const V &value, int depth = 0) {
                 j.fields["value"] = Json::num(std::to_string(v));
             } else if constexpr (std::is_same_v<T, double> || std::is_same_v<T, float>) {
                 j.fields["type"] = Json::str(std::is_same_v<T, float> ? "float" : "double");
-                j.fields["value"] = Json::num(v);
+                j.fields["value"] = real(v);
             } else if constexpr (std::is_same_v<T, std::string>) {
                 j.fields["type"] = Json::str("string");
                 j.fields["value"] = Json::str(v);
@@ -34,13 +42,13 @@ template <class V> Json encode(const V &value, int depth = 0) {
                 j.fields["type"] = Json::str("vector" + std::to_string(v.values.size()));
                 auto a = Json::list();
                 for (auto n : v.values)
-                    a.items.push_back(Json::num(n));
+                    a.items.push_back(real(n));
                 j.fields["value"] = std::move(a);
             } else if constexpr (std::is_same_v<T, PropertyColor>) {
                 j.fields["type"] = Json::str("color");
                 auto a = Json::list();
                 for (auto n : v.rgba)
-                    a.items.push_back(Json::num(n));
+                    a.items.push_back(real(n));
                 j.fields["value"] = std::move(a);
             } else if constexpr (std::is_same_v<T, PropertyAsset>) {
                 j.fields["type"] = Json::str("asset");
@@ -55,7 +63,7 @@ template <class V> Json encode(const V &value, int depth = 0) {
                 j.fields["objectType"] = Json::str(v.type);
                 auto fields = Json::obj();
                 for (const auto &field : v.fields)
-                    fields.fields[field.first] = encode(field.second, depth + 1);
+                    fields.fields[field.first] = nested(field.second);
                 j.fields["value"] = std::move(fields);
             } else if constexpr (std::is_same_v<T, PropertyEnum>) {
                 j.fields["type"] = Json::str(v.flags ? "flags" : "enum");
@@ -72,29 +80,29 @@ template <class V> Json encode(const V &value, int depth = 0) {
             } else if constexpr (std::is_same_v<T, PropertyOptional>) {
                 j.fields["type"] = Json::str("optional");
                 if (v.elementTemplate)
-                    j.fields["element"] = encode(*v.elementTemplate, depth + 1);
-                j.fields["value"] = v.value ? encode(*v.value, depth + 1) : Json{};
+                    j.fields["element"] = nested(*v.elementTemplate);
+                j.fields["value"] = v.value ? nested(*v.value) : Json{};
             } else if constexpr (std::is_same_v<T, PropertyMap>) {
                 j.fields["type"] = Json::str("map");
                 if (v.keyTemplate)
-                    j.fields["keyTemplate"] = encode(*v.keyTemplate, depth + 1);
+                    j.fields["keyTemplate"] = nested(*v.keyTemplate);
                 if (v.valueTemplate)
-                    j.fields["valueTemplate"] = encode(*v.valueTemplate, depth + 1);
+                    j.fields["valueTemplate"] = nested(*v.valueTemplate);
                 auto entries = Json::list();
                 for (const auto &entry : v.entries) {
                     auto item = Json::obj();
-                    item.fields["key"] = encode(entry.key, depth + 1);
-                    item.fields["value"] = encode(entry.value, depth + 1);
+                    item.fields["key"] = nested(entry.key);
+                    item.fields["value"] = nested(entry.value);
                     entries.items.push_back(std::move(item));
                 }
                 j.fields["value"] = std::move(entries);
             } else {
                 j.fields["type"] = Json::str(std::is_same_v<T, PropertySet> ? "set" : "array");
                 if (v.elementTemplate)
-                    j.fields["element"] = encode(*v.elementTemplate, depth + 1);
+                    j.fields["element"] = nested(*v.elementTemplate);
                 auto a = Json::list();
                 for (const auto &atom : v.values)
-                    a.items.push_back(encode(atom, depth + 1));
+                    a.items.push_back(nested(atom));
                 j.fields["value"] = std::move(a);
             }
             return j;
@@ -280,6 +288,10 @@ Property propertyObjectField(const Property &root, const PropertyObject &object,
     return field;
 }
 static Json identity(Json j) {
+    const auto unsignedZero = [](Json &number) { // the sign of zero does not make another value
+        if (number.text == "-0")
+            number.text = "0";
+    };
     const auto type = j.get("type").str();
     j.fields.erase("element");
     j.fields.erase("keyTemplate");
@@ -305,16 +317,35 @@ static Json identity(Json j) {
             field.second = identity(std::move(field.second));
     else if (type == "optional" && value.kind != Json::null)
         value = identity(std::move(value));
-    else if ((type == "float" || type == "double") && value.num() == 0)
-        value = Json::num("0");
+    else if (type == "float" || type == "double")
+        unsignedZero(value);
     else if (type == "color" || type == "vector2" || type == "vector3" || type == "vector4")
-        for (auto &number : value.items)
-            if (number.num() == 0)
-                number = Json::num("0");
+        std::for_each(value.items.begin(), value.items.end(), unsignedZero);
     return j;
 }
+bool propertyHoldsPassword(const PropertyValue &value) {
+    const auto element = [](const auto &prototype, const auto &values) {
+        return prototype ? propertyHoldsPassword(*prototype) : !values.empty() && propertyHoldsPassword(values.front());
+    };
+    if (auto object = std::get_if<PropertyObject>(&value))
+        return std::any_of(object->metadata.begin(), object->metadata.end(),
+                           [](const auto &field) { return field.second.password; }) ||
+               std::any_of(object->fields.begin(), object->fields.end(),
+                           [](const auto &field) { return propertyHoldsPassword(field.second); });
+    if (auto array = std::get_if<PropertyArray>(&value))
+        return element(array->elementTemplate, array->values);
+    if (auto set = std::get_if<PropertySet>(&value))
+        return element(set->elementTemplate, set->values);
+    if (auto map = std::get_if<PropertyMap>(&value))
+        return map->valueTemplate ? propertyHoldsPassword(*map->valueTemplate)
+                                  : !map->entries.empty() && propertyHoldsPassword(map->entries.front().value);
+    if (auto optional = std::get_if<PropertyOptional>(&value))
+        return optional->value ? propertyHoldsPassword(*optional->value)
+                               : optional->elementTemplate && propertyHoldsPassword(*optional->elementTemplate);
+    return false;
+}
 std::string propertyValueKey(const PropertyValue &v) {
-    return detail::jsonDump(identity(encode(v)));
+    return detail::jsonDump(identity(encode(v, 0, true)));
 }
 bool PropertySet::operator==(const PropertySet &b) const {
     return propertyValueKey(*this) == propertyValueKey(b);
@@ -331,7 +362,7 @@ std::string propertyValueText(const PropertyValue &v) {
             else if constexpr (std::is_same_v<T, bool>)
                 return n ? "true" : "false";
             else if constexpr (std::is_arithmetic_v<T>)
-                return detail::jsonDump(encode(v).get("value"));
+                return detail::jsonDump(encode(v, 0, true).get("value"));
             else if constexpr (std::is_same_v<T, PropertyAsset>)
                 return n.path;
             else if constexpr (std::is_same_v<T, PropertyCustom>)
@@ -355,7 +386,7 @@ std::string propertyValueText(const PropertyValue &v) {
             else if constexpr (std::is_same_v<T, PropertyObject>)
                 return n.type;
             else
-                return detail::jsonDump(encode(v).get("value"));
+                return detail::jsonDump(encode(v, 0, true).get("value"));
         },
         v);
 }
@@ -690,18 +721,25 @@ PropertyPasteResult editPropertyCollection(const Property &p, const std::vector<
         else
             throw std::invalid_argument("Expected a collection");
         const auto size = values ? values->size() : entries->size();
+        const auto eraseSelected = [](auto &list, const std::vector<std::size_t> &rows) { // one pass
+            std::size_t kept = rows.front(), next = 0;
+            for (auto row = kept; row < list.size(); ++row)
+                if (next < rows.size() && rows[next] == row)
+                    ++next;
+                else
+                    list[kept++] = std::move(list[row]);
+            list.erase(list.begin() + std::ptrdiff_t(kept), list.end());
+        };
         auto selection = selected;
         std::sort(selection.begin(), selection.end());
         selection.erase(std::unique(selection.begin(), selection.end()), selection.end());
         if (selection.empty() || selection.back() >= size)
             throw std::invalid_argument("Invalid collection selection");
         if (action == PropertyCollectionAction::remove) {
-            for (auto it = selection.rbegin(); it != selection.rend(); ++it) {
-                if (values)
-                    values->erase(values->begin() + std::ptrdiff_t(*it));
-                else
-                    entries->erase(entries->begin() + std::ptrdiff_t(*it));
-            }
+            if (values)
+                eraseSelected(*values, selection);
+            else
+                eraseSelected(*entries, selection);
         } else if (action == PropertyCollectionAction::duplicate ||
                    action == PropertyCollectionAction::move) {
             if (!std::holds_alternative<PropertyArray>(result))
@@ -716,8 +754,7 @@ PropertyPasteResult editPropertyCollection(const Property &p, const std::vector<
             if (action == PropertyCollectionAction::move) {
                 const auto removedBefore = std::size_t(
                     std::lower_bound(selection.begin(), selection.end(), before) - selection.begin());
-                for (auto it = selection.rbegin(); it != selection.rend(); ++it)
-                    values->erase(values->begin() + std::ptrdiff_t(*it));
+                eraseSelected(*values, selection);
                 before -= removedBefore;
             }
             values->insert(values->begin() + std::ptrdiff_t(before), copied.begin(), copied.end());
@@ -749,11 +786,19 @@ bool evaluatePropertyExpression(const Property &p, const std::string &expression
     out = p.value;
     error.clear();
     if (auto integer = std::get_if<std::int64_t>(&out)) {
-        auto r = std::from_chars(expression.data(), expression.data() + expression.size(), *integer);
-        if (r.ec != std::errc() || r.ptr != expression.data() + expression.size()) {
+        const char *first = expression.data(), *last = first + expression.size();
+        const auto blank = [](char c) { return c == ' ' || (c >= '\t' && c <= '\r'); };
+        while (first != last && blank(*first))
+            ++first;
+        while (first != last && blank(last[-1]))
+            --last;
+        if (last - first > 1 && *first == '+' && first[1] >= '0' && first[1] <= '9')
+            ++first;
+        auto r = std::from_chars(first, last, *integer);
+        if (r.ec != std::errc() || r.ptr != last) {
             auto original = std::get<std::int64_t>(p.value);
-            if (std::numeric_limits<long double>::digits <= 53 &&
-                (original > 9007199254740991LL || original < -9007199254740991LL)) {
+            constexpr bool narrow = std::numeric_limits<long double>::digits <= 53;
+            if (narrow && (original > 9007199254740991LL || original < -9007199254740991LL)) {
                 error = "Use an exact integer literal for values beyond 2^53";
                 return false;
             }
@@ -768,6 +813,10 @@ bool evaluatePropertyExpression(const Property &p, const std::string &expression
                                static_cast<long double>(p.integerMaximum));
             if (n < -9223372036854775808.L || n >= 9223372036854775808.L) {
                 error = "Integer overflow";
+                return false;
+            }
+            if (narrow && std::abs(n) > 9007199254740991.L) {
+                error = "Use an exact integer literal for values beyond 2^53";
                 return false;
             }
             *integer = static_cast<std::int64_t>(n);
@@ -913,12 +962,17 @@ std::vector<Property> commonProperties(const std::vector<std::vector<Property>> 
     if (objects.empty())
         return {};
     std::vector<Property> result;
-    for (auto p : objects.front()) {
+    for (std::size_t at = 0; at < objects.front().size(); ++at) {
+        auto p = objects.front()[at];
         bool common = true;
         for (std::size_t i = 1; i < objects.size(); ++i) {
-            auto found = std::find_if(objects[i].begin(), objects[i].end(), [&](const auto &v) {
+            const auto matches = [&](const Property &v) {
                 return v.category == p.category && key(v) == key(p);
-            });
+            };
+            // Objects of one type list their properties in the same order.
+            auto found = at < objects[i].size() && matches(objects[i][at])
+                             ? objects[i].begin() + std::ptrdiff_t(at)
+                             : std::find_if(objects[i].begin(), objects[i].end(), matches);
             if (found == objects[i].end() || !sameSchema(p.value, found->value)) {
                 common = false;
                 break;

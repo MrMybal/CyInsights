@@ -1,4 +1,5 @@
 #include "cyui/modules/Diagnostics.h"
+#include <climits>
 #include "ModuleInternal.h"
 #include <atomic>
 
@@ -74,34 +75,84 @@ ImU32 logColor(LogLevel level) {
            : level == LogLevel::debug   ? p.textFaint
                                         : p.text;
 }
+// Rows are drawn on one line: a huge one is cut on a character boundary. Copy keeps all of it.
+const char *visibleEnd(const std::string &text) {
+    constexpr std::size_t limit = 16384;
+    auto end = std::min(limit, text.size());
+    while (end && end < text.size() && (static_cast<unsigned char>(text[end]) & 0xc0) == 0x80)
+        --end;
+    return text.data() + end;
+}
+// Brings the indices of the matching rows up to date; returns how many were dropped at the front.
+std::size_t filterRows(LogState &s) {
+    const bool same = (s.filterRevision >> 40) == (s.revision >> 40) && s.filterQuery == s.query &&
+                      s.filterLevels == s.levels;
+    if (same && s.filterRevision == s.revision)
+        return 0;
+    // Row IDs are consecutive, so only rows added since the last call need the search.
+    std::size_t dropped = 0, next = 0;
+    if (same && !s.rows.empty() && s.filterFirst && s.filterFirst <= s.rows.front().id) {
+        const auto first = s.rows.front().id;
+        const auto shift = std::size_t(first - s.filterFirst);
+        while (dropped < s.filtered.size() && s.filtered[dropped] < shift)
+            ++dropped;
+        s.filtered.erase(s.filtered.begin(), s.filtered.begin() + std::ptrdiff_t(dropped));
+        for (auto &index : s.filtered)
+            index -= shift;
+        next = s.filterEnd > first ? std::min(s.rows.size(), std::size_t(s.filterEnd - first)) : 0;
+    } else
+        s.filtered.clear();
+    const auto query = detail::folded(s.query);
+    for (std::size_t i = next; i < s.rows.size(); ++i)
+        if ((s.levels & (1u << unsigned(s.rows[i].level))) &&
+            (query.empty() || detail::matchesPair(s.rows[i].text, s.rows[i].source, query)))
+            s.filtered.push_back(i);
+    s.filterRevision = s.revision;
+    s.filterQuery = s.query;
+    s.filterLevels = s.levels;
+    s.filterFirst = s.rows.empty() ? 0 : s.rows.front().id;
+    s.filterEnd = s.rows.empty() ? 0 : s.rows.back().id + 1;
+    return dropped;
+}
 } // namespace
 ItemId logView(const char *id, LogState &s, const LogBuffer &buffer, ImVec2 size) {
     ScopedID scope(id);
     const auto previous = s.revision;
+    const ItemId firstBefore = s.rows.empty() ? 0 : s.rows.front().id;
     s.revision = buffer.snapshot(s.rows, s.revision);
     ImGui::SetNextItemWidth(-dp(90));
     detail::inputText("##filter", s.query);
     ImGui::SameLine();
-    ImGui::Checkbox(trLabel("Follow").c_str(), &s.follow);
+    if (ImGui::Checkbox(trLabel("Follow").c_str(), &s.follow) && s.follow)
+        s.pinned = true;
     ItemId request = 0;
     ScopedFont font(monoFont());
     ImGui::BeginChild("##log", size, ImGuiChildFlags_Borders, ImGuiWindowFlags_HorizontalScrollbar);
-    const bool atBottom = ImGui::GetScrollY() >= ImGui::GetScrollMaxY() - dp(3);
-    // No query and every level shown: rows are listed directly. Otherwise the matching indices are
-    // cached until the rows, the query or the level mask change.
+    auto *window = ImGui::GetCurrentWindow();
+    if (window->Scroll.y >= window->ScrollMax.y - dp(3))
+        s.pinned = true;
+    else if (window->Scroll.y < s.lastScroll)
+        s.pinned = false;
+    // No query and every level shown: rows are listed directly.
     const bool everything = s.query.empty() && (s.levels & 15u) == 15u;
-    if (!everything &&
-        (s.filterRevision != s.revision || s.filterQuery != s.query || s.filterLevels != s.levels)) {
-        const auto query = detail::folded(s.query);
-        s.filtered.clear();
-        for (std::size_t i = 0; i < s.rows.size(); ++i)
-            if ((s.levels & (1u << unsigned(s.rows[i].level))) &&
-                (query.empty() || detail::matchesPair(s.rows[i].text, s.rows[i].source, query)))
-                s.filtered.push_back(i);
-        s.filterRevision = s.revision;
-        s.filterQuery = s.query;
-        s.filterLevels = s.levels;
+    std::size_t dropped = 0;
+    if (!everything) {
+        const bool steady = s.filterRevision == previous;
+        dropped = filterRows(s);
+        if (!steady)
+            dropped = 0; // the filter was not shown last frame: nothing to hold in place
+    } else if (firstBefore && !s.rows.empty() && (previous >> 40) == (s.revision >> 40))
+        dropped = std::size_t(s.rows.front().id - firstBefore);
+    // Rows leaving a full buffer do not move the ones being read.
+    const float pitch = ImGui::GetTextLineHeightWithSpacing() + ImGui::GetStyle().ItemSpacing.y;
+    if (dropped && !(s.follow && s.pinned)) {
+        const float shift = std::min(window->Scroll.y, float(dropped) * pitch);
+        window->Scroll.y -= shift;
+        window->DC.CursorPos.y += shift;
+        window->DC.CursorStartPos.y += shift;
+        window->DC.CursorMaxPos.y += shift;
     }
+    s.lastScroll = window->Scroll.y;
     const std::size_t count = everything ? s.rows.size() : s.filtered.size();
     ImGuiListClipper clip;
     clip.Begin(int(count));
@@ -111,11 +162,12 @@ ItemId logView(const char *id, LogState &s, const LogBuffer &buffer, ImVec2 size
             ItemScope key(row.id);
             ScopedColor color(ImGuiCol_Text, logColor(row.level));
             const auto pos = ImGui::GetCursorScreenPos();
+            const auto *text = row.text.c_str(), *textEnd = visibleEnd(row.text);
             const float width =
-                std::max(ImGui::GetContentRegionAvail().x, ImGui::CalcTextSize(row.text.c_str()).x);
+                std::max(ImGui::GetContentRegionAvail().x, ImGui::CalcTextSize(text, textEnd).x);
             const bool clicked = ImGui::Selectable("##row", s.selected == row.id, 0,
                                                    {width, ImGui::GetTextLineHeightWithSpacing()});
-            ImGui::GetWindowDrawList()->AddText(pos, logColor(row.level), row.text.c_str());
+            ImGui::GetWindowDrawList()->AddText(pos, logColor(row.level), text, textEnd);
             if (clicked) {
                 s.selected = row.id;
                 request = row.id;
@@ -126,7 +178,7 @@ ItemId logView(const char *id, LogState &s, const LogBuffer &buffer, ImVec2 size
                 ImGui::EndPopup();
             }
         }
-    if (s.follow && atBottom && previous != s.revision)
+    if (s.follow && s.pinned)
         ImGui::SetScrollHereY(1);
     ImGui::EndChild();
     return request;
@@ -138,6 +190,7 @@ ItemId diagnosticList(const char *id, ArrayView<Diagnostic> rows, ImVec2 size) {
         ImGui::TableSetupColumn(trLabel("Source").c_str());
         ImGui::TableSetupColumn(trLabel("Position").c_str());
         ImGui::TableSetupColumn(trLabel("Message").c_str());
+        ImGui::TableSetupScrollFreeze(0, 1);
         ImGui::TableHeadersRow();
         ImGuiListClipper clip;
         clip.Begin(int(rows.count));
@@ -150,14 +203,139 @@ ItemId diagnosticList(const char *id, ArrayView<Diagnostic> rows, ImVec2 size) {
                 const auto pos = ImGui::GetCursorScreenPos();
                 if (ImGui::Selectable("##source", false, ImGuiSelectableFlags_SpanAllColumns))
                     request = row.id;
+                const bool hovered = ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort);
                 ImGui::GetWindowDrawList()->AddText(pos, palette().text, row.source.c_str());
                 ImGui::TableNextColumn();
                 ImGui::Text(tr("%d:%d").c_str(), row.line, row.column);
                 ImGui::TableNextColumn();
-                textColoured(logColor(row.level), tr("%s").c_str(), row.message.c_str());
+                // Every row has the same height: the first line here, the whole message on hover.
+                const auto lineEnd = row.message.find('\n');
+                const auto message = row.message.substr(0, lineEnd);
+                const bool cut = lineEnd != std::string::npos ||
+                                 ImGui::CalcTextSize(message.c_str()).x > ImGui::GetContentRegionAvail().x;
+                textColoured(logColor(row.level), "%s", message.c_str());
+                if (hovered && cut && ImGui::BeginTooltip()) {
+                    ImGui::PushTextWrapPos(dp(480));
+                    ImGui::TextUnformatted(row.message.c_str());
+                    ImGui::PopTextWrapPos();
+                    ImGui::EndTooltip();
+                }
             }
         ImGui::EndTable();
     }
     return request;
+}
+
+namespace {
+const char *taskStatusLabel(TaskStatus status) {
+    switch (status) {
+    case TaskStatus::queued: return "Queued";
+    case TaskStatus::running: return "Running";
+    case TaskStatus::succeeded: return "Succeeded";
+    case TaskStatus::warning: return "Warning";
+    case TaskStatus::failed: return "Failed";
+    case TaskStatus::canceled: return "Canceled";
+    }
+    return "Queued";
+}
+
+ImU32 taskColor(TaskStatus status) {
+    const auto &p = palette();
+    switch (status) {
+    case TaskStatus::running: return p.info;
+    case TaskStatus::succeeded: return p.success;
+    case TaskStatus::warning: return p.warning;
+    case TaskStatus::failed: return p.error;
+    default: return p.textDim;
+    }
+}
+
+float taskHeight() { return ImGui::GetTextLineHeightWithSpacing() * 2 + dp(12); }
+} // namespace
+
+bool taskRow(const char *id, const TaskRowData &row, bool selected, ImVec2 size) {
+    ScopedID scope(id);
+    ItemScope key(row.id);
+    const auto pos = ImGui::GetCursorScreenPos();
+    const float width = std::max(dp(1), size.x > 0 ? size.x : ImGui::GetContentRegionAvail().x);
+    const float height = size.y > 0 ? size.y : taskHeight();
+    const bool pressed = ImGui::Selectable("##task", selected, 0, {width, height});
+    const auto &p = palette();
+    auto *draw = ImGui::GetWindowDrawList();
+    const float pad = dp(8), line = ImGui::GetTextLineHeightWithSpacing();
+    const auto color = taskColor(row.status);
+    const auto status = tr(taskStatusLabel(row.status));
+    const auto statusWidth = ImGui::CalcTextSize(status.c_str()).x;
+    const float titleX = pos.x + pad + dp(13);
+    draw->PushClipRect(pos, {pos.x + width, pos.y + height}, true);
+    draw->AddCircleFilled({pos.x + pad, pos.y + pad + ImGui::GetTextLineHeight() * .5f}, dp(3), color);
+    clippedText(draw, {titleX, pos.y + pad}, std::max(0.f, width - (titleX - pos.x) - statusWidth - pad * 2),
+                p.text, row.title.c_str());
+    if (width > statusWidth + pad * 3) draw->AddText({pos.x + width - statusWidth - pad, pos.y + pad}, color, status.c_str());
+    clippedText(draw, {titleX, pos.y + pad + line}, std::max(0.f, width - (titleX - pos.x) - pad),
+                p.textDim, row.detail.c_str());
+    if (row.status == TaskStatus::running || row.progress) {
+        const ImVec2 lo{pos.x + pad, pos.y + height - dp(3)}, hi{pos.x + width - pad, pos.y + height - dp(1)};
+        if (hi.x > lo.x) {
+            draw->AddRectFilled(lo, hi, p.bg4);
+            const float span = hi.x - lo.x;
+            const bool known = row.progress && std::isfinite(*row.progress);
+            const float start = known ? 0.f : float(std::fmod(ImGui::GetTime() * .65, 1.)) * .75f;
+            const float end = known ? std::clamp(*row.progress, 0.f, 1.f) : start + .25f;
+            if (end > start) draw->AddRectFilled({lo.x + span * start, lo.y}, {lo.x + span * end, hi.y}, color);
+        }
+    }
+    draw->PopClipRect();
+    return pressed;
+}
+
+TaskPanelResult taskPanel(const char *id, TaskPanelState &state, ArrayView<TaskRowData> rows, ImVec2 size) {
+    ScopedID scope(id);
+    const auto before = state.selected;
+    const float top = ImGui::GetCursorPosY();
+    const auto available = ImGui::GetContentRegionAvail();
+    size = {size.x > 0 ? size.x : std::max(dp(1), available.x + size.x),
+            size.y > 0 ? size.y : std::max(dp(1), available.y + size.y)};
+    filterBox("##tasks-filter", state.filter);
+    std::vector<std::size_t> filtered;
+    const TaskRowData *active = nullptr;
+    for (std::size_t n = 0; n < rows.count; ++n) {
+        if (state.selected == rows[n].id) active = &rows[n];
+        if (state.filter.matches(rows[n].title, rows[n].detail)) filtered.push_back(n);
+    }
+    if (!active) state.selected.reset();
+    const float height = std::max(taskHeight() * 2, size.y * .46f);
+    if (ImGui::BeginChild("##tasks", {size.x, height}, ImGuiChildFlags_Borders)) {
+        if (filtered.empty()) emptyState(tr("No tasks to display").c_str(), "");
+        ImGuiListClipper clip;
+        clip.Begin(int(std::min<std::size_t>(filtered.size(), INT_MAX)), taskHeight() + ImGui::GetStyle().ItemSpacing.y);
+        while (clip.Step()) {
+            for (int index = clip.DisplayStart; index < clip.DisplayEnd; ++index) {
+                const auto &row = rows[filtered[std::size_t(index)]];
+                if (taskRow("##task-row", row, state.selected == row.id)) {
+                    state.selected = row.id;
+                    active = &row;
+                }
+            }
+        }
+    }
+    ImGui::EndChild();
+    TaskPanelResult result{state.selected, {}, before != state.selected};
+    if (result.selectionChanged) state.log = {};
+    if (active) {
+        ItemScope selectedKey(active->id);
+        sectionTitle(active->title.c_str());
+        textColoured(taskColor(active->status), "%s", tr(taskStatusLabel(active->status)).c_str());
+        if (active->canCancel) {
+            ImGui::SameLine();
+            if (dangerButton(trLabel("Cancel task").c_str())) result.cancel = active->id;
+        }
+        if (!active->detail.empty()) textDim("%s", active->detail.c_str());
+        if (active->log) {
+            const float used = ImGui::GetCursorPosY() - top + ImGui::GetFrameHeightWithSpacing(); // its filter row
+            logView("##task-log", state.log, *active->log, {size.x, std::max(dp(70), size.y - used)});
+        }
+    }
+    return result;
 }
 } // namespace cyui

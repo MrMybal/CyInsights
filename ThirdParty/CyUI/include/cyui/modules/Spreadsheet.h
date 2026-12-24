@@ -63,6 +63,7 @@ struct SpreadsheetState {
     GridAddress copyOrigin{};
     std::size_t copyRows = 0, copyColumns = 0;
     std::vector<GridCell> copiedCells;
+    std::uint64_t formulaRevision = 0;
 };
 struct SpreadsheetOptions {
     bool readOnly = false, toolbar = true;

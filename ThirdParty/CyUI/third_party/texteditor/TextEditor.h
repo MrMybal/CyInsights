@@ -580,7 +580,7 @@ public:
 	// CyUI shared lexical engine: display-only, revisioned, never changes text/Undo.
 	struct SharedSyntaxToken { size_t line, start, end; Color color; };
 	void SetSharedSyntaxTokens(const std::vector<SharedSyntaxToken>& tokens);
-	void ClearSharedSyntaxTokens() { sharedSyntaxVersion = ~size_t(0); }
+	void ClearSharedSyntaxTokens() { sharedSyntax = false; }
 	Color GetSharedSyntaxColor(DocPos position) const;
 	static inline void SetDefaultPalette(const Palette& aValue) { defaultPalette = aValue; }
 	static inline Palette& GetDefaultPalette() { return defaultPalette; }
@@ -2156,5 +2156,5 @@ protected:
 	Palette palette;
 	Palette miniMapPalette;
 	float paletteAlpha;
-	size_t sharedSyntaxVersion = ~size_t(0);
+	bool sharedSyntax = false; // glyphs carry their shared color through edits until the next tokens
 };

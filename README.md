@@ -223,7 +223,7 @@ can select an installed Visual Studio directory. Optional Quest fake-runtime
 tests need OpenXR headers through `UE_OPENXR_INCLUDE_DIR` or
 `CYINSIGHTS_OPENXR_INCLUDE`.
 
-CyUI 1.2.0 supplies Core, Canvas, Plots, Timeline, Nodes, Inspector, Images and
+CyUI 1.3.0 supplies Core, Canvas, Plots, Timeline, Nodes, Inspector, Images and
 Diagnostics on desktop; Quest uses a smaller subset. Audio, Gallery, browser and
 code-editor dependencies are excluded. See the [modular integration](Docs/CyUIMigration.md).
 
@@ -258,7 +258,7 @@ license or Epic's terms. See the [licensing scope](Docs/Licensing.md).
 | Library · source | License · terms | Use / scope |
 | --- | --- | --- |
 | [Dear ImGui](https://github.com/ocornut/imgui) | [MIT and embedded notices](LICENCES/DearImGui/LICENSE.txt) | Native desktop and Quest interface; pinned 1.93 WIP snapshot. |
-| [CyUI 1.2.0](https://github.com/MrMybal/CyUI) | [MIT — included text](LICENCES/CyUI-MIT.txt) · [pinned upstream license](https://github.com/MrMybal/CyUI/blob/ff023e646c6a3038b3dfbfd53f6d2b4a2f5955e3/LICENSE) | Selected native UI modules; upstream source access may require permission. |
+| [CyUI 1.3.0](https://github.com/MrMybal/CyUI) | [MIT — included text](LICENCES/CyUI-MIT.txt) · [pinned upstream license](https://github.com/MrMybal/CyUI/blob/5a6254d8a162e560662e85d24043883ef0c1f895/LICENSE) | Selected native UI modules. |
 | [CyDoc 0.2.0](https://github.com/MrMybal/CyDoc/tree/9837f815cdaa67e3206f68e15d04f4700f040dbf) | [MIT](LICENCES/CyDoc-MIT.txt) | Offline HTML reader and build-time compiler; only the image media module is included. |
 | [CyGPUInspector components](https://github.com/MrMybal/CyGPUInspector) | [Analysis: AGPL-3.0-or-later](ThirdParty/CyGPUInspector/LICENSE) · [Core: MIT](ThirdParty/CyGPUInspector/CyGPUInspectorCore/LICENSE) | Vendored analysis/session and shared IPC/format code; no separate application required. |
 | [ReShade SDK](https://github.com/crosire/reshade) | [BSD-3-Clause](LICENCES/ReShade-SDK/LICENSE.md) · [overlay ImGui: MIT](LICENCES/DearImGui-ReShade/LICENSE.txt) | Headers for the optional Windows collector. The external runtime DLL is not included; its [separate notices](LICENCES/ReShade/LICENSE-ReShade.txt) apply. |

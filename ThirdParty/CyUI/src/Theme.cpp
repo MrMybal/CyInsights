@@ -189,23 +189,25 @@ struct LocaleRegistry {
     std::unordered_map<std::string, std::string> names{{"en", "English"}, {"fr", "Français"}};
 };
 LocaleRegistry& localeRegistry() { static LocaleRegistry registry; return registry; }
+// Called for every visible label on every frame: one key string, and no lookup twice.
 std::string translateForLocale(const std::string& language, const char* key, const char* englishFallback = nullptr)
 {
+    std::string text(key);
     auto& registry = localeRegistry();
     std::lock_guard<std::mutex> lock(registry.mutex);
-    const auto catalog = registry.catalogs.find(language);
-    if (catalog != registry.catalogs.end()) {
-        const auto item = catalog->second.find(key);
-        if (item != catalog->second.end()) return item->second;
-    }
-    const auto base = registry.catalogs.find(language.substr(0, language.find('-')));
-    if (base != registry.catalogs.end()) {
-        const auto item = base->second.find(key);
-        if (item != base->second.end()) return item->second;
-    }
-    const auto& english = registry.catalogs.at("en");
-    const auto fallback = english.find(key);
-    return fallback != english.end() ? fallback->second : englishFallback ? englishFallback : key;
+    const auto translated = [&](const std::string& code) {
+        const auto catalog = registry.catalogs.find(code);
+        if (catalog == registry.catalogs.end() || catalog->second.empty()) return false;
+        const auto item = catalog->second.find(text);
+        if (item == catalog->second.end()) return false;
+        text = item->second;
+        return true;
+    };
+    static const std::string english = "en";
+    if (translated(language)) return text;
+    if (const auto region = language.find('-'); region != std::string::npos && translated(language.substr(0, region))) return text;
+    if (language != english && translated(english)) return text;
+    return englishFallback ? std::string(englishFallback) : text;
 }
 void applyLocale(ThemeState& state)
 {
@@ -399,11 +401,23 @@ unsigned int hexDigit(const char c)
     return 16;
 }
 
+// Paths are UTF-8, as everywhere in ImGui: fopen alone reads them in the ANSI code page on Windows.
+std::FILE* openFile(const char* path, const char* mode)
+{
+    if (path == nullptr)
+        return nullptr;
+#if defined(IMGUI_DISABLE_FILE_FUNCTIONS) || defined(IMGUI_DISABLE_DEFAULT_FILE_FUNCTIONS)
+    return std::fopen(path, mode);
+#else
+    return ImFileOpen(path, mode);
+#endif
+}
+
 bool fileExists(const std::string& path)
 {
     if (path.empty())
         return false;
-    if (auto* file = std::fopen(path.c_str(), "rb")) {
+    if (auto* file = openFile(path.c_str(), "rb")) {
         std::fclose(file);
         return true;
     }
@@ -710,18 +724,18 @@ Palette paletteFromText(const std::string& text, const Palette& base)
 
 bool savePalette(const char* path, const Palette& value)
 {
-    auto* file = std::fopen(path, "wb");
+    auto* file = openFile(path, "wb");
     if (file == nullptr)
         return false;
     const auto text = paletteToText(value);
     const auto written = std::fwrite(text.data(), 1, text.size(), file);
-    std::fclose(file);
-    return written == text.size();
+    // Buffered bytes reach the disk on closing: a full disk shows only there.
+    return std::fclose(file) == 0 && written == text.size();
 }
 
 bool loadPalette(const char* path, Palette& value)
 {
-    auto* file = std::fopen(path, "rb");
+    auto* file = openFile(path, "rb");
     if (file == nullptr)
         return false;
     std::string text;
@@ -741,8 +755,9 @@ ImU32 alpha(const ImU32 colour, const float factor)
     return (colour & 0x00ffffffu) | (byte << 24);
 }
 
-ImU32 mix(const ImU32 a, const ImU32 b, const float t)
+ImU32 mix(const ImU32 a, const ImU32 b, const float amount)
 {
+    const auto t = std::clamp(amount, 0.0f, 1.0f);  // an overshooting animation must not wrap a channel
     const auto lerp = [t](const unsigned int x, const unsigned int y) {
         return static_cast<unsigned int>(static_cast<float>(x) + (static_cast<float>(y) - static_cast<float>(x)) * t + 0.5f);
     };

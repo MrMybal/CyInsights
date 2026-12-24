@@ -233,7 +233,7 @@ ctest --test-dir build/Local --output-on-failure
 optionnels avec un runtime simulé nécessitent les en-têtes OpenXR via
 `UE_OPENXR_INCLUDE_DIR` ou `CYINSIGHTS_OPENXR_INCLUDE`.
 
-CyUI 1.2.0 fournit Core, Canvas, Plots, Timeline, Nodes, Inspector, Images et
+CyUI 1.3.0 fournit Core, Canvas, Plots, Timeline, Nodes, Inspector, Images et
 Diagnostics sur ordinateur ; Quest utilise un sous-ensemble réduit. Les
 dépendances audio, Gallery, navigateur et éditeur de code sont exclues. Consultez
 l’[intégration modulaire](Docs/CyUIMigration.md).
@@ -271,7 +271,7 @@ ni la licence de l’application ni les conditions d’Epic. Consultez le
 | Bibliothèque · sources | Licence · texte | Utilisation / périmètre |
 | --- | --- | --- |
 | [Dear ImGui](https://github.com/ocornut/imgui) | [MIT et notices intégrées](LICENCES/DearImGui/LICENSE.txt) | Interface native ordinateur et Quest ; snapshot 1.93 WIP figé. |
-| [CyUI 1.2.0](https://github.com/MrMybal/CyUI) | [MIT — texte inclus](LICENCES/CyUI-MIT.txt) · [licence de la révision amont](https://github.com/MrMybal/CyUI/blob/ff023e646c6a3038b3dfbfd53f6d2b4a2f5955e3/LICENSE) | Modules d’interface natifs sélectionnés ; l’accès aux sources amont peut nécessiter une autorisation. |
+| [CyUI 1.3.0](https://github.com/MrMybal/CyUI) | [MIT — texte inclus](LICENCES/CyUI-MIT.txt) · [licence de la révision amont](https://github.com/MrMybal/CyUI/blob/5a6254d8a162e560662e85d24043883ef0c1f895/LICENSE) | Modules d’interface natifs sélectionnés. |
 | [CyDoc 0.2.0](https://github.com/MrMybal/CyDoc/tree/9837f815cdaa67e3206f68e15d04f4700f040dbf) | [MIT](LICENCES/CyDoc-MIT.txt) | Lecteur HTML hors ligne et compilateur utilisé à la génération ; seul le module média image est inclus. |
 | [Composants CyGPUInspector](https://github.com/MrMybal/CyGPUInspector) | [Analyse : AGPL-3.0-or-later](ThirdParty/CyGPUInspector/LICENSE) · [Core : MIT](ThirdParty/CyGPUInspector/CyGPUInspectorCore/LICENSE) | Analyse/session intégrées et code IPC/format partagé ; aucune application séparée nécessaire. |
 | [SDK ReShade](https://github.com/crosire/reshade) | [BSD-3-Clause](LICENCES/ReShade-SDK/LICENSE.md) · [ImGui de l’overlay : MIT](LICENCES/DearImGui-ReShade/LICENSE.txt) | En-têtes du collecteur Windows optionnel. La DLL du runtime externe n’est pas incluse ; ses [notices distinctes](LICENCES/ReShade/LICENSE-ReShade.txt) s’appliquent. |

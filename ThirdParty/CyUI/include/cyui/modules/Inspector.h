@@ -52,7 +52,7 @@ struct PropertyMetadata {
     bool readOnly = false, password = false, multiline = false, bounded = false;
     double minimum = 0, maximum = 1;
     std::int64_t integerMinimum = std::numeric_limits<std::int64_t>::lowest(),
-                 integerMaximum = std::numeric_limits<std::int64_t>::max();
+                 integerMaximum = (std::numeric_limits<std::int64_t>::max)();
     std::vector<std::string> choices;
 };
 // A host-defined value with a stable type identifier and a JSON payload.
@@ -142,7 +142,7 @@ struct Property {
     bool readOnly = false, password = false, multiline = false, bounded = false;
     double minimum = 0, maximum = 1;
     std::int64_t integerMinimum = std::numeric_limits<std::int64_t>::lowest(),
-                 integerMaximum = std::numeric_limits<std::int64_t>::max();
+                 integerMaximum = (std::numeric_limits<std::int64_t>::max)();
     std::vector<std::string> choices;
     std::string key, category; // stable clipboard key; defaults to label when empty
     bool mixed = false;        // value represents the first of several selected objects
@@ -161,6 +161,8 @@ struct PropertyDraft {
     bool expressionOpen = false, expressionFresh = false;
     bool initialized = false;
     ImGuiID activeId = 0;
+    float rowHeight = 0; // measured when last drawn; a distant row only reserves it
+    int seen = -1;       // last frame whose model contained the property
 };
 struct PropertyListState {
     int activeRow = -1;
@@ -177,6 +179,7 @@ struct InspectorState {
     std::unordered_map<ImGuiID, PropertyListState> lists;
     std::unordered_map<ImGuiID, PropertyDraft> elements;
     std::unordered_map<ImGuiID, PropertyValue> pending;
+    float rowScale = 0; // style metrics the measured rows belong to
 };
 using PropertyValidator = std::function<std::string(ItemId, const PropertyValue &)>;
 struct InspectorOptions {
@@ -201,6 +204,7 @@ struct PropertyPasteResult {
 };
 CYUI_API std::string propertyType(const PropertyValue &);
 CYUI_API std::string propertyValueText(const PropertyValue &);
+CYUI_API bool propertyHoldsPassword(const PropertyValue &); // a password field anywhere in a record
 CYUI_API std::string
 propertyValueKey(const PropertyValue &); // canonical, typed identity for Set elements / Map keys
 CYUI_API Property propertyObjectField(const Property &, const PropertyObject &, const std::string &key);

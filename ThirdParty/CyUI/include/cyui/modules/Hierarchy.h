@@ -23,6 +23,13 @@ struct HierarchyRow {
     int depth = 0;
     bool children = false;
 };
+// Rows of the last frame with everything they were built from, compared before they are reused.
+struct HierarchyCache {
+    std::vector<std::pair<ItemId, ItemId>> links; // id and parent of every item
+    std::vector<char> matches;                    // items found by the query; empty without one
+    std::unordered_set<ItemId> collapsed;
+    std::vector<HierarchyRow> rows;
+};
 struct HierarchyState {
     std::string query, renameText;
     std::vector<ItemId> selection;
@@ -31,6 +38,7 @@ struct HierarchyState {
     bool renameFocus = false;
     ItemId focused = 0;
     bool scrollToFocus = false;
+    HierarchyCache cache;
 };
 struct HierarchyOptions {
     bool readOnly = false, visibility = true, locking = true;

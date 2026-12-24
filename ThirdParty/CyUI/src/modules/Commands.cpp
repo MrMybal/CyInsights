@@ -36,15 +36,6 @@ std::vector<std::size_t> rankCommands(ArrayView<Command> commands, const std::st
 ItemId commandPalette(const char *id, bool &open, CommandState &s, ArrayView<Command> commands, ImVec2 size) {
     const auto title = trLabel(id);
     id = title.c_str();
-    std::vector<Command> translated;
-    translated.reserve(commands.count);
-    for (std::size_t i = 0; i < commands.count; ++i) {
-        auto command = commands[i];
-        command.label = tr(command.label.c_str());
-        command.category = tr(command.category.c_str());
-        translated.push_back(std::move(command));
-    }
-    commands = {translated.data(), translated.size()};
     ItemId request = 0;
     if (open && !s.wasOpen) {
         ImGui::OpenPopup(id);
@@ -59,6 +50,15 @@ ItemId commandPalette(const char *id, bool &open, CommandState &s, ArrayView<Com
         }
         return 0;
     }
+    std::vector<Command> translated;
+    translated.reserve(commands.count);
+    for (std::size_t i = 0; i < commands.count; ++i) {
+        auto command = commands[i];
+        command.label = tr(command.label.c_str());
+        command.category = tr(command.category.c_str());
+        translated.push_back(std::move(command));
+    }
+    commands = {translated.data(), translated.size()};
     if (size.x <= 0)
         size.x = dp(560);
     if (size.y <= 0)
@@ -79,7 +79,7 @@ ItemId commandPalette(const char *id, bool &open, CommandState &s, ArrayView<Com
             s.selected = std::min(s.selected + 1, int(rows.size()) - 1);
         if (ImGui::IsKeyPressed(ImGuiKey_UpArrow))
             s.selected = std::max(0, s.selected - 1);
-        const bool enter = ImGui::IsKeyPressed(ImGuiKey_Enter);
+        const bool enter = ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter);
         if (enter && s.selected >= 0 && s.selected < int(rows.size())) {
             const auto &c = commands[rows[std::size_t(s.selected)]];
             if (c.enabled) {

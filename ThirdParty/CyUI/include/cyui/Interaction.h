@@ -70,8 +70,10 @@ inline double snapValue(double value, double step) {
 inline Range zoomRange(Range r, double anchor, double factor, double minSpan = 1e-9, double maxSpan = 1e15) {
     if (!r.valid() || !std::isfinite(anchor) || !std::isfinite(factor) || factor <= 0)
         return r;
-    const double floor = std::min({std::max(minSpan, std::max(std::abs(r.min), std::abs(r.max)) * 1e-12), maxSpan, r.span()});
-    const double span = std::clamp(r.span() * factor, floor, std::max(floor, maxSpan));
+    // Parentheses: <windows.h> defines min and max as macros unless NOMINMAX is set.
+    const double magnitude = (std::max)(std::abs(r.min), std::abs(r.max));
+    const double floor = (std::min)({(std::max)(minSpan, magnitude * 1e-12), maxSpan, r.span()});
+    const double span = std::clamp(r.span() * factor, floor, (std::max)(floor, maxSpan));
     const double part = (anchor - r.min) / r.span();
     const Range out{anchor - part * span, anchor + (1 - part) * span};
     return out.valid() ? out : r;

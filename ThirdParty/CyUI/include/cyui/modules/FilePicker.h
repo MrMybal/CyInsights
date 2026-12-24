@@ -32,6 +32,7 @@ struct FilePickerState {
     std::string directory = "/", pathText = "/", filename, query, error, pendingOverwrite;
     std::vector<std::string> selection, history;
     std::size_t historyIndex = 0, filter = 0;
+    std::vector<std::size_t> order; // last displayed entries; reused while the listing still agrees
 };
 struct FilePickerResult {
     bool accepted = false, cancelled = false, navigate = false, overwriteRequested = false;

@@ -1,5 +1,6 @@
 #include "cyui/modules/AudioViews.h"
 #include "ModuleInternal.h"
+#include <array>
 #include <limits>
 #include <cstdio>
 #include <unordered_set>
@@ -83,13 +84,23 @@ WaveformResult waveform(const char *id, WaveformState &s, const WaveformData &da
                         height = room.y / data.channels.size(), mid = top + height * .5f;
             d->AddLine({f.bounds.min.x, mid}, {f.bounds.max.x, mid}, palette().grid, dp(1));
             const int columns = std::clamp(int(room.x), 1, 8192);
+            const auto place = [&](double t) { // in peaks
+                return std::clamp((t - data.coverage.min) / data.coverage.span(), 0., 1.) * double(peaks.count);
+            };
             for (int pixel = 0; pixel < columns; ++pixel) {
-                const double t = s.view.min + (double(pixel) + .5) / columns * s.view.span();
+                const double t = s.view.min + (double(pixel) + .5) / columns * s.view.span(),
+                             half = .5 / columns * s.view.span();
                 if (!data.coverage.contains(t))
                     continue;
-                const auto index = std::min(peaks.count - 1, std::size_t((t - data.coverage.min) /
-                                                                         data.coverage.span() * peaks.count));
-                const auto p = peaks[index];
+                // Every peak under the pixel counts, so a short transient never disappears.
+                const auto first = std::min(peaks.count - 1, std::size_t(place(t - half))),
+                           last = std::clamp(std::size_t(std::ceil(place(t + half))), first + 1, peaks.count);
+                Peak p{std::numeric_limits<float>::infinity(), -std::numeric_limits<float>::infinity()};
+                for (auto index = first; index < last; ++index)
+                    if (std::isfinite(peaks[index].minimum) && std::isfinite(peaks[index].maximum)) {
+                        p.minimum = std::min(p.minimum, peaks[index].minimum);
+                        p.maximum = std::max(p.maximum, peaks[index].maximum);
+                    }
                 if (std::isfinite(p.minimum) && std::isfinite(p.maximum))
                     d->AddLine({f.bounds.min.x + room.x * pixel / columns,
                                 mid - std::clamp(p.maximum, -1.f, 1.f) * height * .45f},
@@ -228,11 +239,24 @@ EnvelopeResult drawEnvelope(const char *id, EnvelopeEditState *state, const Enve
         auto end = begin + 1;
         while (end < points.size() && std::isfinite(points[end].x)) ++end;
         if (o.curveWidth > 0) {
-            for (auto start = begin; start + 1 < end;) {
-                const auto count = std::min<std::size_t>(end - start, 16383);
-                d->AddPolyline(points.data() + start, int(count), color, 0, dp(o.curveWidth));
-                start += count - 1;
+            // A sharp turn starts a new stroke: a mitred corner would smear along the next segment.
+            const float width = dp(o.curveWidth);
+            auto start = begin;
+            ImVec2 heading{};
+            for (auto i = begin + 1; i < end; ++i) {
+                const ImVec2 step{points[i].x - points[i - 1].x, points[i].y - points[i - 1].y};
+                const float length = std::hypot(step.x, step.y);
+                if (length <= 0) continue;
+                const ImVec2 next{step.x / length, step.y / length};
+                const bool sharp = i - 1 > start && heading.x * next.x + heading.y * next.y < .5f;
+                if (sharp || i - start >= 16383) {
+                    detail::strokeLine(d, points.data() + start, int(i - start), color, width);
+                    if (sharp) d->AddCircleFilled(points[i - 1], width * .5f, color);
+                    start = i - 1;
+                }
+                heading = next;
             }
+            if (end - start > 1) detail::strokeLine(d, points.data() + start, int(end - start), color, width);
         }
         begin = end;
     }
@@ -260,7 +284,7 @@ EnvelopeResult drawEnvelope(const char *id, EnvelopeEditState *state, const Enve
         }
     }
     if (o.borderWidth > 0)
-        d->AddRect(frame.bounds.min, frame.bounds.max, o.borderColor.value_or(palette().line), dp(o.frameRounding), 0, dp(o.borderWidth));
+        detail::strokeRect(d, frame.bounds.min, frame.bounds.max, o.borderColor.value_or(palette().line), dp(o.frameRounding), dp(o.borderWidth));
     if (!state) return result;
 
     const bool editable = !o.readOnly && !(GImGui->LastItemData.ItemFlags & ImGuiItemFlags_Disabled);
@@ -376,7 +400,8 @@ std::string audioNumber(double value, const char *unit = "") {
 }
 std::string audioHz(double value) {
     char text[48];
-    std::snprintf(text, sizeof(text), value >= 1000 ? "%.2g kHz" : "%.3g Hz", value >= 1000 ? value / 1000 : value);
+    const bool kilo = value >= 999.5; // which "%.3g" would print as 1e+03
+    std::snprintf(text, sizeof(text), kilo ? "%.3g kHz" : "%.3g Hz", kilo ? value / 1000 : value);
     return text;
 }
 void audioLabel(ImDrawList *d, ImVec2 at, const std::string &text, ImU32 color) {
@@ -483,19 +508,59 @@ SpectrogramResult spectrogram(const char *id, PlotState &s, const SpectrogramDat
     auto index = [](double fraction, std::size_t count) { return std::min(count - 1, std::size_t(std::clamp(fraction, 0., 1.) * count)); };
     auto *d = ImGui::GetWindowDrawList();
     const auto budget = std::clamp<std::size_t>(o.maxCells, 1, 262144);
-    const auto nx = std::max<std::size_t>(1, std::min({horizontal ? data.frames : data.bins, budget, std::size_t(std::min(4096.f, std::ceil(room.x)))}));
-    const auto ny = std::max<std::size_t>(1, std::min({horizontal ? data.bins : data.frames, budget / nx, std::size_t(std::min(4096.f, std::ceil(room.y)))}));
+    auto nx = std::max<std::size_t>(1, std::min(horizontal ? data.frames : data.bins, std::size_t(std::min(4096.f, std::ceil(room.x)))));
+    auto ny = std::max<std::size_t>(1, std::min(horizontal ? data.bins : data.frames, std::size_t(std::min(4096.f, std::ceil(room.y)))));
+    if (nx * ny > budget) { // coarser on both axes, not on one
+        const double scale = std::sqrt(double(budget) / (double(nx) * double(ny)));
+        nx = std::clamp<std::size_t>(std::size_t(double(nx) * scale), 1, budget);
+        ny = std::clamp<std::size_t>(std::size_t(double(ny) * scale), 1, budget / nx);
+    }
     d->PushClipRect(r.min, r.max, true);
-    for (std::size_t y = 0; y < ny; ++y) for (std::size_t x = 0; x < nx; ++x) {
-        const auto point = semantic((x + .5) / nx, (y + .5) / ny);
-        const double fx = time.fraction(point.x), fy = frequency.fraction(point.y);
-        if (!std::isfinite(fx) || !std::isfinite(fy) || fx < 0 || fx > 1 || fy < 0 || fy > 1) continue;
-        const float value = data.values[index(fx, data.frames) * data.bins + index(fy, data.bins)];
-        if (!std::isfinite(value)) continue;
-        const float strength = audioFraction(value, o.intensity);
-        const auto color = sampleRamp(o.ramp, o.colorByFrequency ? frequencyColor.fraction(point.y) : strength);
-        d->AddRectFilled({r.min.x + room.x * float(x) / nx, r.min.y + room.y * float(y) / ny},
-                        {r.min.x + room.x * float(x + 1) / nx, r.min.y + room.y * float(y + 1) / ny}, o.colorByFrequency ? alpha(color, strength) : color);
+    if (ImGui::IsRectVisible(r.min, r.max)) {
+        // Time and frequency are separable: map each column and row once, not each cell.
+        constexpr auto outside = std::numeric_limits<std::size_t>::max();
+        std::vector<std::size_t> frames(horizontal ? nx : ny, outside), bins(horizontal ? ny : nx, outside), binEnds(bins.size());
+        std::vector<ImU32> binColors(o.colorByFrequency ? bins.size() : 0);
+        const auto across = [&](std::size_t n, std::size_t count, bool horizontalAxis) {
+            const double part = (double(n) + .5) / double(count);
+            return horizontalAxis ? semantic(part, 0) : semantic(0, part);
+        };
+        for (std::size_t n = 0; n < frames.size(); ++n) {
+            const double part = time.fraction(across(n, frames.size(), horizontal).x);
+            if (std::isfinite(part) && part >= 0 && part <= 1) frames[n] = index(part, data.frames) * data.bins;
+        }
+        for (std::size_t n = 0; n < bins.size(); ++n) {
+            const double hz = across(n, bins.size(), !horizontal).y, part = frequency.fraction(hz);
+            if (std::isfinite(part) && part >= 0 && part <= 1) {
+                // A cell shows the loudest bin it covers, so a one-bin tone survives a view with fewer rows.
+                const double half = .5 / double(bins.size());
+                const double centre = (double(n) + .5) / double(bins.size());
+                auto edge = [&](double at) { return frequency.fraction(horizontal ? semantic(0, at).y : semantic(at, 0).y); };
+                double lo = edge(centre - half), hi = edge(centre + half);
+                if (lo > hi) std::swap(lo, hi);
+                const auto whole = [&](double at) { return std::size_t(std::round(std::clamp(at, 0., 1.) * double(data.bins))); };
+                bins[n] = whole(lo); binEnds[n] = whole(hi);
+                if (bins[n] >= binEnds[n]) { bins[n] = index(part, data.bins); binEnds[n] = bins[n] + 1; }
+            }
+            if (o.colorByFrequency) binColors[n] = sampleRamp(o.ramp, frequencyColor.fraction(hz));
+        }
+        std::array<ImU32, 256> inks{};
+        if (!o.colorByFrequency)
+            for (std::size_t n = 0; n < inks.size(); ++n) inks[n] = sampleRamp(o.ramp, double(n) / double(inks.size() - 1));
+        for (std::size_t y = 0; y < ny; ++y) for (std::size_t x = 0; x < nx; ++x) {
+            const auto frame = frames[horizontal ? x : y], cell = horizontal ? y : x;
+            if (frame == outside || bins[cell] == outside) continue;
+            float value = -HUGE_VALF;
+            for (auto bin = bins[cell]; bin < binEnds[cell]; ++bin) {
+                const float sample = data.values[frame + bin];
+                if (sample > value && sample < HUGE_VALF) value = sample;
+            }
+            if (!std::isfinite(value)) continue;
+            const float strength = audioFraction(value, o.intensity);
+            d->AddRectFilled({r.min.x + room.x * float(x) / nx, r.min.y + room.y * float(y) / ny},
+                             {r.min.x + room.x * float(x + 1) / nx, r.min.y + room.y * float(y + 1) / ny},
+                             o.colorByFrequency ? alpha(binColors[cell], strength) : inks[std::size_t(strength * 255.f + .5f)]);
+        }
     }
     if (o.axes) {
         for (int tick = 0; tick <= 4; ++tick) {
@@ -531,7 +596,9 @@ SpectrogramResult spectrogram(const char *id, SpectrogramState &state, const Spe
     }
     auto result = spectrogram(id, state.view, data, size, options);
     if (result.viewChanged) state.followLatest = false;
-    if (result.hovered && options.navigation && ImGui::IsMouseDoubleClicked(0)) state.followLatest = true;
+    // Anywhere in the view: a paused one may lie outside the data by now.
+    const bool over = ImGui::IsItemHovered() && result.bounds.contains(ImGui::GetIO().MousePos);
+    if (over && options.navigation && ImGui::IsMouseDoubleClicked(0)) state.followLatest = true;
     return result;
 }
 PlotResult bandSpectrum(const char *id, PlotState &view, ArrayView<SpectrumBand> bands,
@@ -598,13 +665,20 @@ void densityPoint(DensityState &s, const Rect &r, double u, double v, float weig
     const double x = u * (s.columns - 1), y = (1 - v) * (s.rows - 1);
     const float pixels = std::isfinite(radius) ? std::clamp(dp(radius), dp(.5f), dp(32)) : dp(4);
     const double rx = std::clamp(double(pixels * s.columns / r.size().x), .6, 6.), ry = std::clamp(double(pixels * s.rows / r.size().y), .6, 6.);
-    for (int row = std::max(0, int(std::floor(y - ry * 2))); row <= std::min(s.rows - 1, int(std::ceil(y + ry * 2))); ++row)
-        for (int column = std::max(0, int(std::floor(x - rx * 2))); column <= std::min(s.columns - 1, int(std::ceil(x + rx * 2))); ++column) {
+    const auto weightAt = [](double distance) { return float(std::exp(-2 * distance * distance)); };
+    const int left = std::max(0, int(std::floor(x - rx * 2))), right = std::min(s.columns - 1, int(std::ceil(x + rx * 2)));
+    std::array<float, 32> across{}; // the kernel is separable; at most 26 columns wide
+    for (int column = left; column <= right; ++column) across[std::size_t(column - left)] = weightAt((column - x) / rx);
+    const float tone = float(std::clamp(color, 0., 1.));
+    for (int row = std::max(0, int(std::floor(y - ry * 2))); row <= std::min(s.rows - 1, int(std::ceil(y + ry * 2))); ++row) {
+        const float down = weight * weightAt((row - y) / ry);
+        for (int column = left; column <= right; ++column) {
             const auto at = std::size_t(row) * s.columns + column;
-            const float amount = weight * float(std::exp(-2 * (std::pow((column - x) / rx, 2) + std::pow((row - y) / ry, 2))));
+            const float amount = down * across[std::size_t(column - left)];
             if (s.energy[at] + amount > 10000) continue;
-            s.energy[at] += amount; s.color[at] += amount * float(std::clamp(color, 0., 1.));
+            s.energy[at] += amount; s.color[at] += amount * tone;
         }
+    }
 }
 void densityDraw(const DensityState &s, const Rect &r, const PersistenceOptions &o, const ColorRamp &ramp, bool frequencyColor) {
     auto *d = ImGui::GetWindowDrawList();
@@ -802,7 +876,9 @@ ResponseResult filterResponse(const char *id, ResponseState &s, ArrayView<PlotSe
         same = same && a.id == b.id && a.frequency == b.frequency && a.gain == b.gain && a.enabled == b.enabled;
     }
     const bool focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
-    if (s.dragging && (o.readOnly || !valid || !same || o.revision != s.revision || !focused || ImGui::IsKeyPressed(ImGuiKey_Escape))) {
+    const bool dragged = detail::pointerDragged();
+    if (s.dragging && (o.readOnly || !valid || !same || o.revision != s.revision || !focused || detail::pointerLost() ||
+                       (!dragged && !ImGui::IsMouseDown(0)) || ImGui::IsKeyPressed(ImGuiKey_Escape))) {
         result.points = {EditPhase::cancel, s.before}; s.dragging = false; s.active = 0;
     }
     if (o.phase.valid()) {
@@ -848,12 +924,17 @@ ResponseResult filterResponse(const char *id, ResponseState &s, ArrayView<PlotSe
     }
     if (result.points.phase == EditPhase::none && !o.readOnly && !s.dragging && result.plot.hovered && hit && ImGui::IsMouseClicked(0)) {
         s.before = s.preview = points; s.active = hit; s.revision = o.revision; s.dragging = true;
+        for (const auto &p : points) if (p.id == hit) {
+            const auto at = screen(p.frequency, p.gain);
+            s.grab = {io.MousePos.x - at.x, io.MousePos.y - at.y}; // the point keeps its place under the pointer
+        }
         result.points = {EditPhase::begin, s.preview};
     } else if (s.dragging) {
         if (ImGui::IsMouseDown(0)) {
-            for (auto &p : s.preview) if (p.id == s.active) {
-                p.frequency = std::clamp(s.view.x.value(std::clamp(double(io.MousePos.x - r.min.x) / room.x, 0., 1.)), frequency.min, frequency.max);
-                p.gain = std::clamp(s.view.y.value(std::clamp(1. - double(io.MousePos.y - r.min.y) / room.y, 0., 1.)), gains.min, gains.max);
+            if (dragged) for (auto &p : s.preview) if (p.id == s.active) {
+                const double x = double(io.MousePos.x - s.grab.x - r.min.x) / room.x, y = 1. - double(io.MousePos.y - s.grab.y - r.min.y) / room.y;
+                p.frequency = std::clamp(s.view.x.value(std::clamp(x, 0., 1.)), frequency.min, frequency.max);
+                p.gain = std::clamp(s.view.y.value(std::clamp(y, 0., 1.)), gains.min, gains.max);
             }
             result.points = {EditPhase::update, s.preview};
         } else { result.points = {EditPhase::commit, s.preview}; s.dragging = false; s.active = 0; }

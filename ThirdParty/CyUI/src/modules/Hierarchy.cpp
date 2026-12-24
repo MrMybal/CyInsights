@@ -2,66 +2,144 @@
 #include "ModuleInternal.h"
 #include <unordered_map>
 namespace cyui {
-std::vector<HierarchyRow> hierarchyRows(ArrayView<HierarchyItem> items, const HierarchyState &state) {
+namespace {
+// Items matching the query, not counting their ancestors. Empty without a query.
+std::vector<char> matchingItems(ArrayView<HierarchyItem> items, const std::string &query) {
+    std::vector<char> result;
+    if (query.empty())
+        return result;
+    result.reserve(items.count);
+    for (std::size_t i = 0; i < items.count; ++i)
+        result.push_back(detail::matchesPair(items[i].label, items[i].kind, query));
+    return result;
+}
+std::vector<HierarchyRow> buildRows(ArrayView<HierarchyItem> items, std::vector<char> matching,
+                                    const std::unordered_set<ItemId> &collapsed) {
+    constexpr auto none = std::size_t(-1);
+    const bool filtered = !matching.empty();
     std::unordered_map<ItemId, std::size_t> index;
-    std::unordered_map<ItemId, std::vector<std::size_t>> children;
+    index.reserve(items.count);
     for (std::size_t i = 0; i < items.count; ++i)
         if (items[i].id)
             index.emplace(items[i].id, i);
-    for (std::size_t i = 0; i < items.count; ++i)
-        if (items[i].id && index[items[i].id] == i)
-            children[index.count(items[i].parent) ? items[i].parent : 0].push_back(i);
-    std::unordered_set<ItemId> matching;
-    const auto query = detail::folded(state.query);
-    if (!query.empty())
+    // Children are linked lists in item order: parent -> first child -> next sibling.
+    std::vector<std::size_t> parent(items.count, none), child(items.count, none), sibling(items.count, none);
+    std::size_t root = none;
+    const auto unique = [&](std::size_t i) { return items[i].id && index.find(items[i].id)->second == i; };
+    for (auto i = items.count; i-- > 0;) {
+        if (!unique(i))
+            continue;
+        const auto found = index.find(items[i].parent);
+        if (found != index.end())
+            parent[i] = found->second;
+        auto &first = found != index.end() ? child[found->second] : root;
+        sibling[i] = first;
+        first = i;
+    }
+    // A match reveals its ancestors. An ancestor already revealed has revealed its own.
+    if (filtered) {
+        const auto direct = matching;
+        matching.assign(items.count, 0);
         for (std::size_t i = 0; i < items.count; ++i)
-            if (detail::matchesPair(items[i].label, items[i].kind, query)) {
-                auto key = items[i].id;
-                std::unordered_set<ItemId> seen;
-                while (key && index.count(key) && seen.insert(key).second) {
-                    matching.insert(key);
-                    key = items[index[key]].parent;
-                }
-            }
+            if (direct[i] && items[i].id)
+                for (auto at = index.find(items[i].id)->second; at != none && !matching[at]; at = parent[at])
+                    matching[at] = 1;
+    }
     std::vector<HierarchyRow> result;
-    std::unordered_set<ItemId> seen;
-    auto walk = [&](std::size_t root) {
-        std::vector<std::pair<std::size_t, int>> stack{{root, 0}};
+    std::vector<char> seen(items.count);
+    std::vector<std::pair<std::size_t, int>> stack;
+    const auto walk = [&](std::size_t start) {
+        stack.push_back({start, 0});
         while (!stack.empty()) {
-            auto [i, depth] = stack.back();
+            const auto [i, depth] = stack.back();
             stack.pop_back();
-            const auto &item = items[i];
-            if (!seen.insert(item.id).second)
+            if (seen[i])
                 continue;
-            if (!query.empty() && !matching.count(item.id))
+            seen[i] = 1;
+            if (filtered && !matching[i])
                 continue;
-            const auto found = children.find(item.id);
-            const bool has = found != children.end() && !found->second.empty();
+            const bool has = child[i] != none;
             result.push_back({i, depth, has});
-            if (has && (!query.empty() || !state.collapsed.count(item.id)))
-                for (auto it = found->second.rbegin(); it != found->second.rend(); ++it)
-                    stack.push_back({*it, depth + 1});
+            if (has && (filtered || !collapsed.count(items[i].id))) {
+                const auto first = std::ptrdiff_t(stack.size());
+                for (auto next = child[i]; next != none; next = sibling[next])
+                    stack.push_back({next, depth + 1});
+                std::reverse(stack.begin() + first, stack.end());
+            }
         }
     };
-    for (auto i : children[0])
+    for (auto i = root; i != none; i = sibling[i])
         walk(i);
     // Reach cycles without resurrecting descendants of deliberately collapsed roots.
-    for (std::size_t i = 0; i < items.count; ++i)
-        if (items[i].id && !seen.count(items[i].id)) {
-            std::unordered_set<ItemId> path;
-            auto id = items[i].id;
-            bool cycle = false;
-            while (id && index.count(id)) {
-                if (!path.insert(id).second) {
-                    cycle = true;
-                    break;
-                }
-                id = items[index[id]].parent;
-            }
-            if (cycle)
-                walk(i);
+    enum : char { unknown, rooted, cyclic, visiting };
+    std::vector<char> kind(items.count, unknown);
+    std::vector<std::size_t> path;
+    for (std::size_t i = 0; i < items.count; ++i) {
+        if (seen[i] || !unique(i))
+            continue;
+        path.clear();
+        auto at = i;
+        for (; at != none && kind[at] == unknown; at = parent[at]) {
+            kind[at] = visiting;
+            path.push_back(at);
         }
+        const char found = at == none || kind[at] == rooted ? rooted : cyclic;
+        for (auto item : path)
+            kind[item] = found;
+        if (kind[i] == cyclic)
+            walk(i);
+    }
     return result;
+}
+// Building the rows of a large tree is slow; comparing its structure with the previous frame is not.
+const std::vector<HierarchyRow> &cachedRows(ArrayView<HierarchyItem> items, HierarchyState &state) {
+    auto &cache = state.cache;
+    auto matches = matchingItems(items, detail::folded(state.query));
+    bool same =
+        cache.links.size() == items.count && cache.matches == matches && cache.collapsed == state.collapsed;
+    for (std::size_t i = 0; same && i < items.count; ++i)
+        same = cache.links[i].first == items[i].id && cache.links[i].second == items[i].parent;
+    if (same)
+        return cache.rows;
+    cache.links.clear();
+    for (std::size_t i = 0; i < items.count; ++i)
+        cache.links.push_back({items[i].id, items[i].parent});
+    cache.rows = buildRows(items, matches, state.collapsed);
+    cache.matches = std::move(matches);
+    cache.collapsed = state.collapsed;
+    return cache.rows;
+}
+void selectRows(HierarchyState &state, ArrayView<HierarchyItem> items, const std::vector<HierarchyRow> &rows,
+                std::size_t from, std::size_t to, bool additive) {
+    if (!additive)
+        state.selection.clear();
+    const std::unordered_set<ItemId> kept(state.selection.begin(), state.selection.end());
+    for (auto n = std::min(from, to); n <= std::max(from, to); ++n)
+        if (!kept.count(items[rows[n].index].id))
+            state.selection.push_back(items[rows[n].index].id);
+}
+// Moving an item moves its subtree: selected descendants stay attached to their selected ancestor.
+std::vector<ItemId> topLevel(ArrayView<HierarchyItem> items, ArrayView<ItemId> ids) {
+    const std::unordered_set<ItemId> moved(ids.data, ids.data + ids.count);
+    std::unordered_map<ItemId, ItemId> parents;
+    parents.reserve(items.count);
+    for (std::size_t i = 0; i < items.count; ++i)
+        parents.emplace(items[i].id, items[i].parent);
+    std::vector<ItemId> result;
+    for (std::size_t i = 0; i < ids.count; ++i) {
+        std::unordered_set<ItemId> seen{ids[i]};
+        auto at = parents.find(ids[i]);
+        while (at != parents.end() && at->second && !moved.count(at->second) &&
+               seen.insert(at->second).second)
+            at = parents.find(at->second);
+        if (at == parents.end() || !at->second || !moved.count(at->second))
+            result.push_back(ids[i]);
+    }
+    return result;
+}
+} // namespace
+std::vector<HierarchyRow> hierarchyRows(ArrayView<HierarchyItem> items, const HierarchyState &state) {
+    return buildRows(items, matchingItems(items, detail::folded(state.query)), state.collapsed);
 }
 bool canReparentHierarchy(ArrayView<HierarchyItem> items, ArrayView<ItemId> moved, ItemId parent) {
     if (!moved.count)
@@ -94,7 +172,7 @@ bool canReparentHierarchy(ArrayView<HierarchyItem> items, ArrayView<ItemId> move
 }
 void navigateHierarchy(ArrayView<HierarchyItem> items, HierarchyState &s, HierarchyNavigation key,
                        bool extend, bool additive, std::size_t page) {
-    const auto rows = hierarchyRows(items, s);
+    const auto &rows = cachedRows(items, s);
     if (rows.empty()) {
         s.focused = 0;
         return;
@@ -161,11 +239,7 @@ void navigateHierarchy(ArrayView<HierarchyItem> items, HierarchyState &s, Hierar
         auto anchor = std::find_if(rows.begin(), rows.end(),
                                    [&](const auto &row) { return items[row.index].id == s.anchor; });
         const auto from = anchor == rows.end() ? old : std::size_t(anchor - rows.begin());
-        if (!additive)
-            s.selection.clear();
-        for (auto n = std::min(from, at); n <= std::max(from, at); ++n)
-            if (!selected(s.selection, items[rows[n].index].id))
-                s.selection.push_back(items[rows[n].index].id);
+        selectRows(s, items, rows, from, at, additive);
     } else if (!additive) {
         s.selection = {s.focused};
         s.anchor = s.focused;
@@ -179,7 +253,8 @@ std::vector<HierarchyRequest> hierarchy(const char *id, HierarchyState &s, Array
     detail::inputText("##search", s.query);
     if (size.y > 0)
         size.y = std::max(dp(1), size.y - ImGui::GetFrameHeightWithSpacing());
-    ImGui::BeginChild("##tree", size, ImGuiChildFlags_Borders);
+    // The tree handles its own keys: ImGui must not move its focus or press buttons with them too.
+    ImGui::BeginChild("##tree", size, ImGuiChildFlags_Borders, ImGuiWindowFlags_NoNavInputs);
     if (ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) && !ImGui::GetIO().WantTextInput &&
         !s.renaming) {
         const std::pair<ImGuiKey, HierarchyNavigation> keys[]{
@@ -200,14 +275,21 @@ std::vector<HierarchyRequest> hierarchy(const char *id, HierarchyState &s, Array
         if (ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_A))
             navigateHierarchy(items, s, HierarchyNavigation::selectAll);
     }
-    const auto rows = hierarchyRows(items, s);
+    const auto &rows = cachedRows(items, s);
     const float height = ImGui::GetFrameHeightWithSpacing();
     ImGuiListClipper clip;
     clip.Begin(int(rows.size()), height);
-    for (std::size_t n = 0; n < rows.size(); ++n)
-        if ((s.scrollToFocus && items[rows[n].index].id == s.focused) ||
-            items[rows[n].index].id == s.renaming)
-            clip.IncludeItemByIndex(int(n));
+    if (s.scrollToFocus || s.renaming) {
+        bool renaming = false;
+        for (std::size_t n = 0; n < rows.size(); ++n) {
+            const auto item = items[rows[n].index].id;
+            renaming |= item == s.renaming;
+            if ((s.scrollToFocus && item == s.focused) || item == s.renaming)
+                clip.IncludeItemByIndex(int(n));
+        }
+        if (!renaming)
+            s.renaming = 0; // filtered out, collapsed or removed
+    }
     auto request = [&](HierarchyAction action, const std::vector<ItemId> &ids) {
         HierarchyRequest r;
         r.action = action;
@@ -218,12 +300,13 @@ std::vector<HierarchyRequest> hierarchy(const char *id, HierarchyState &s, Array
         if (auto payload = ImGui::AcceptDragDropPayload("CYUI_HIERARCHY")) {
             if (payload->DataSize <= 0 || payload->DataSize % sizeof(ItemId))
                 return;
-            auto ids = ArrayView<ItemId>(static_cast<const ItemId *>(payload->Data),
-                                         std::size_t(payload->DataSize) / sizeof(ItemId));
-            if (canReparentHierarchy(items, ids, parent) && (!o.canReparent || o.canReparent(ids, parent))) {
+            auto ids = topLevel(items, {static_cast<const ItemId *>(payload->Data),
+                                        std::size_t(payload->DataSize) / sizeof(ItemId)});
+            if (!selected(ids, before) && canReparentHierarchy(items, ids, parent) &&
+                (!o.canReparent || o.canReparent(ids, parent))) {
                 HierarchyRequest r;
                 r.action = HierarchyAction::reparent;
-                r.ids.assign(ids.data, ids.data + ids.count);
+                r.ids = std::move(ids);
                 r.parent = parent;
                 r.before = before;
                 result.push_back(std::move(r));
@@ -252,31 +335,36 @@ std::vector<HierarchyRequest> hierarchy(const char *id, HierarchyState &s, Array
                     s.renameFocus = false;
                 }
                 ImGui::SetNextItemWidth(std::max(dp(40), ImGui::GetContentRegionAvail().x - reserved));
-                if (detail::inputText("##rename", s.renameText, ImGuiInputTextFlags_EnterReturnsTrue) &&
-                    !o.readOnly && !item.locked && !s.renameText.empty()) {
+                const bool entered =
+                    detail::inputText("##rename", s.renameText, ImGuiInputTextFlags_EnterReturnsTrue);
+                const bool left = ImGui::IsItemDeactivated(), escaped = ImGui::IsKeyPressed(ImGuiKey_Escape);
+                // Leaving the field keeps a changed name, as Enter does.
+                if ((entered || (left && !escaped && s.renameText != item.label)) && !o.readOnly &&
+                    !item.locked && !s.renameText.empty()) {
                     request(HierarchyAction::rename, {item.id});
                     result.back().text = s.renameText;
-                    s.renaming = 0;
                 }
-                if (ImGui::IsKeyPressed(ImGuiKey_Escape) || o.readOnly)
+                if (entered || left || escaped || o.readOnly)
                     s.renaming = 0;
             } else {
-                if (ImGui::Selectable(item.label.c_str(), selected(s.selection, item.id), 0,
+                // Centre the label instead of following the button before it: every row keeps the height
+                // that the clipper expects.
+                ImGui::GetCurrentWindow()->DC.CurrLineTextBaseOffset = 0;
+                ImGui::PushStyleVar(ImGuiStyleVar_SelectableTextAlign, ImVec2(0, .5f));
+                const bool pressed =
+                    ImGui::Selectable(item.label.c_str(), selected(s.selection, item.id), 0,
                                       {std::max(dp(40), ImGui::GetContentRegionAvail().x - reserved),
-                                       ImGui::GetFrameHeight()})) {
+                                       ImGui::GetFrameHeight()});
+                ImGui::PopStyleVar();
+                if (pressed) {
                     const auto &io = ImGui::GetIO();
                     if (io.KeyShift && s.anchor) {
                         auto anchor = std::find_if(rows.begin(), rows.end(), [&](const auto &r) {
                             return items[r.index].id == s.anchor;
                         });
-                        if (anchor != rows.end()) {
-                            if (!io.KeyCtrl)
-                                s.selection.clear();
-                            const auto a = std::size_t(anchor - rows.begin()), b = std::size_t(n);
-                            for (auto at = std::min(a, b); at <= std::max(a, b); ++at)
-                                if (!selected(s.selection, items[rows[at].index].id))
-                                    s.selection.push_back(items[rows[at].index].id);
-                        }
+                        if (anchor != rows.end())
+                            selectRows(s, items, rows, std::size_t(anchor - rows.begin()), std::size_t(n),
+                                       io.KeyCtrl);
                     } else {
                         selectItem(s.selection, item.id, io.KeyCtrl);
                         s.anchor = item.id;
@@ -345,11 +433,14 @@ std::vector<HierarchyRequest> hierarchy(const char *id, HierarchyState &s, Array
     if (ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) && !ImGui::GetIO().WantTextInput &&
         !o.readOnly) {
         if (ImGui::IsKeyPressed(ImGuiKey_Delete)) {
+            std::unordered_set<ItemId> unlocked;
+            for (std::size_t i = 0; i < items.count; ++i)
+                if (!items[i].locked)
+                    unlocked.insert(items[i].id);
             std::vector<ItemId> ids;
             for (auto key : s.selection)
-                for (std::size_t i = 0; i < items.count; ++i)
-                    if (items[i].id == key && !items[i].locked)
-                        ids.push_back(key);
+                if (unlocked.count(key))
+                    ids.push_back(key);
             if (!ids.empty())
                 request(HierarchyAction::remove, ids);
         }

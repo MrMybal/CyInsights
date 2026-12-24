@@ -1,6 +1,7 @@
 #pragma once
 #include "cyui/modules/Code.h"
 #include "cyui/modules/Images.h"
+#include <array>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -101,6 +102,18 @@ struct DocumentHit {
     Rect bounds;
     std::string text;
     std::size_t begin = 0, end = 0;
+    ImFont *font = nullptr;
+    float fontSize = 0;
+};
+// Heights of the blocks drawn with one document and layout, so that those outside the view can be
+// skipped; negative: not known.
+struct DocumentLayoutCache {
+    std::vector<float> heights;
+    std::vector<std::uint64_t> keys; // of the blocks, to keep the heights an edit does not change
+    std::uint64_t revision = 0;
+    std::array<float, 6> layout{};
+    std::array<const ImFont *, 3> fonts{};
+    bool interactive = false; // holds something the keyboard can reach
 };
 struct DocumentState {
     std::vector<CodeViewState> codeViews;
@@ -115,6 +128,9 @@ struct DocumentState {
     float scroll = 0, scrollMax = 0;
     ItemId resizingImage = 0;
     float resizingWidth = 0;
+    double selectionClickTime = -1; // identifies the press even if the view scrolls out of sight
+    std::size_t scrolledSource = std::string::npos; // last DocumentOptions::scrollToSource applied
+    DocumentLayoutCache layout;
 };
 struct DocumentResult {
     std::string link;
@@ -131,6 +147,7 @@ struct DocumentOptions {
     bool breaks = true;
     float imageHeight = 280, embedHeight = 240;
     // Allows a host/editor to synchronize source and preview without comparing scroll ratios.
+    // Applied when the value changes, so that the preview can still be scrolled on its own.
     std::size_t scrollToSource = std::string::npos;
     bool resizeImages = false;
 };

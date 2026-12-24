@@ -650,7 +650,7 @@ void TextEditor::renderText() {
 			// handle regular glyphs
 			} else {
 				if (column >= firstRenderableColumn) {
-					font->RenderChar(drawList, fontSize, glyphPos, palette.get(sharedSyntaxVersion == transactions.getVersion() && glyph.sharedSyntaxColor != Color::count ? glyph.sharedSyntaxColor : glyph.color), codepoint);
+					font->RenderChar(drawList, fontSize, glyphPos, palette.get(sharedSyntax && glyph.sharedSyntaxColor != Color::count ? glyph.sharedSyntaxColor : glyph.color), codepoint);
 				}
 			}
 
@@ -1160,7 +1160,8 @@ bool TextEditor::updateState() {
 
 	float unused;
 	const auto firstVisibleLineFraction = std::modf(ImGui::GetScrollY() / glyphSize.y, &unused);
-	const auto previousFirstLine = visPos2DocPos(VisPos(firstVisibleRow, 0)).line;
+	// CyUI: the typesetter still describes the previous text here; only its row -> line map is usable
+	const size_t previousFirstLine = firstVisibleRow < typeSetter.size() ? typeSetter[firstVisibleRow].line : 0;
 
 	if (typeSetter.update(config, document, lineFold)) {
 		// see if we can scroll to preserve the first visible line
@@ -1284,8 +1285,8 @@ void TextEditor::handleKeyboardInputs() {
 		else if (cursors.currentCursorHasSelection() && ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiMod_Alt | ImGuiMod_Shift | ImGuiKey_D)) { selectAllOccurrences(true); }
 
 		// clipboard operations
-		else if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_X)) { cut(); }
-		else if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Delete)) { cut(); }
+		else if (!config.readOnly && ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_X)) { cut(); }
+		else if (!config.readOnly && ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Delete)) { cut(); }
 
 		else if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_C)) { copy(); }
 		else if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Insert)) { copy(); }
@@ -2631,7 +2632,7 @@ void TextEditor::removeSelectedLines() {
 	for (auto cursor = cursors.begin(); cursor < cursors.end(); cursor++) {
 		const auto start = document.getStartOfLine(cursor->getSelectionStart());
 		auto end = cursor->getSelectionEnd();
-		end = (end.index == 0) ? end : document.getNextLine(end);
+		end = (end.index == 0 && cursor->hasSelection()) ? end : document.getNextLine(end);
 		deleteText(transaction, start, end);
 		cursor->update(start, false);
 		cursors.adjustForDelete(cursor, start, end);
@@ -2668,7 +2669,7 @@ void TextEditor::insertLineBelow() {
 
 	for (auto cursor = cursors.begin(); cursor < cursors.end(); cursor++) {
 		auto start = cursor->getSelectionEnd();
-		start = (start.index == 0) ? start : document.getNextLine(start);
+		start = (start.index == 0 && cursor->hasSelection()) ? start : document.getNextLine(start);
 		const auto end = insertText(transaction, start, "\n");
 		cursor->update(start, false);
 		cursors.adjustForInsert(cursor, start, end);
@@ -2748,32 +2749,31 @@ void TextEditor::deindentLines() {
 //
 
 void TextEditor::moveUpLines() {
-	// don't move up if first line is in one of the cursors
-	if (cursors[0].getSelectionStart().line != 0) {
-		const auto transaction = startTransaction();
+	const auto transaction = startTransaction();
 
-		for (auto cursor = cursors.begin(); cursor < cursors.end(); cursor++) {
-			const auto start = cursor->getSelectionStart();
-			const auto end = cursor->getSelectionEnd();
+	for (auto cursor = cursors.begin(); cursor < cursors.end(); cursor++) {
+		const auto start = cursor->getSelectionStart();
+		const auto end = cursor->getSelectionEnd();
+		const auto last = (end.index == 0 && end.line > start.line) ? end.line - 1 : end.line;
 
-			// delete existing lines
-			const auto deleteStart = document.getStartOfLine(start);
-			const auto deleteEnd = (end.index == 0) ? end : document.getNextLine(end);
-			const auto text = document.getSectionText(deleteStart, deleteEnd);
-			deleteText(transaction, deleteStart, deleteEnd);
-			cursors.adjustForDelete(cursor, deleteStart, deleteEnd);
-
-			// insert text one line up
-			const DocPos insertStart(deleteStart.line - 1, 0);
-			const auto insertEnd = insertText(transaction, insertStart, text);
-			cursors.adjustForInsert(cursor, insertStart, insertEnd);
-
-			// update cursor
-			cursor->update(start - DocPos(1, 0), end - DocPos(1, 0));
+		if (start.line == 0) {
+			continue;
 		}
 
-		endTransaction(transaction);
+		// CyUI: move the line above below the block, so a missing final newline cannot join lines
+		const auto text = "\n" + document.getLineText(start.line - 1);
+		const DocPos deleteStart(start.line - 1, 0);
+		const DocPos deleteEnd(start.line, 0);
+		deleteText(transaction, deleteStart, deleteEnd);
+		cursors.adjustForDelete(cursor, deleteStart, deleteEnd);
+
+		const auto insertStart = document.getEndOfLine(DocPos(last - 1, 0));
+		const auto insertEnd = insertText(transaction, insertStart, text);
+		cursors.adjustForInsert(cursor, insertStart, insertEnd);
+		cursor->update(start - DocPos(1, 0), end - DocPos(1, 0));
 	}
+
+	endTransaction(transaction);
 }
 
 
@@ -2782,32 +2782,32 @@ void TextEditor::moveUpLines() {
 //
 
 void TextEditor::moveDownLines() {
-	// don't move up if last line is in one of the cursors
-	if (!document.isLastLine(cursors[cursors.size() - 1].getSelectionStart().line)) {
-		const auto transaction = startTransaction();
+	const auto transaction = startTransaction();
 
-		for (auto cursor = cursors.begin(); cursor < cursors.end(); cursor++) {
-			const auto start = cursor->getSelectionStart();
-			const auto end = cursor->getSelectionEnd();
+	for (auto cursor = cursors.begin(); cursor < cursors.end(); cursor++) {
+		const auto start = cursor->getSelectionStart();
+		const auto end = cursor->getSelectionEnd();
+		const auto last = (end.index == 0 && end.line > start.line) ? end.line - 1 : end.line;
 
-			// delete existing lines
-			const auto deleteStart = document.getStartOfLine(start);
-			const auto deleteEnd = (end.index == 0) ? end : document.getNextLine(end);
-			const auto text = document.getSectionText(deleteStart, deleteEnd);
-			deleteText(transaction, deleteStart, deleteEnd);
-			cursors.adjustForDelete(cursor, deleteStart, deleteEnd);
-
-			// insert text one line down
-			const auto insertStart = document.getNextLine(deleteStart);
-			const auto insertEnd = insertText(transaction, insertStart, text);
-			cursors.adjustForInsert(cursor, insertStart, insertEnd);
-
-			// update cursor
-			cursor->update(start + DocPos(1, 0), end + DocPos(1, 0));
+		if (last + 1 >= document.size()) {
+			continue;
 		}
 
-		endTransaction(transaction);
+		// CyUI: move the line below above the block, so a missing final newline cannot join lines
+		const auto text = document.getLineText(last + 1) + "\n";
+		const auto deleteStart = document.getEndOfLine(DocPos(last, 0));
+		const auto deleteEnd = document.getEndOfLine(DocPos(last + 1, 0));
+		deleteText(transaction, deleteStart, deleteEnd);
+		cursors.adjustForDelete(cursor, deleteStart, deleteEnd);
+
+		const DocPos insertStart(start.line, 0);
+		const auto insertEnd = insertText(transaction, insertStart, text);
+		cursors.adjustForInsert(cursor, insertStart, insertEnd);
+		const auto moved = end + DocPos(1, 0);
+		cursor->update(start + DocPos(1, 0), moved.line < document.size() ? moved : document.getBottom());
 	}
+
+	endTransaction(transaction);
 }
 
 
@@ -2816,8 +2816,14 @@ void TextEditor::moveDownLines() {
 //
 
 void TextEditor::toggleComments() {
-	const auto transaction = startTransaction();
 	const auto comment = config.language->singleLineComment;
+
+	// CyUI: an empty marker would match every line
+	if (comment.empty()) {
+		return;
+	}
+
+	const auto transaction = startTransaction();
 
 	// process all cursors
 	for (auto cursor = cursors.begin(); cursor < cursors.end(); cursor++) {
@@ -2911,9 +2917,9 @@ void TextEditor::selectionToLowerCase() {
 		char utf8[4];
 
 		while (i < end) {
-			ImWchar codepoint;
-			i = CodePoint::read(i, end, &codepoint);
-			result.append(utf8, CodePoint::write(utf8, CodePoint::toLower(codepoint)));
+			auto glyph = Glyph::readUtf8(i, end);
+			glyph.codepoint = CodePoint::toLower(glyph.codepoint);
+			result.append(utf8, glyph.writeUtf8(utf8));
 		}
 
 		return result;
@@ -2933,9 +2939,9 @@ void TextEditor::selectionToUpperCase() {
 		char utf8[4];
 
 		while (i < end) {
-			ImWchar codepoint;
-			i = CodePoint::read(i, end, &codepoint);
-			result.append(utf8, CodePoint::write(utf8, CodePoint::toUpper(codepoint)));
+			auto glyph = Glyph::readUtf8(i, end);
+			glyph.codepoint = CodePoint::toUpper(glyph.codepoint);
+			result.append(utf8, glyph.writeUtf8(utf8));
 		}
 
 		return result;
@@ -3028,8 +3034,8 @@ void TextEditor::tabsToSpaces() {
 		size_t columns = 0;
 
 		while (i < end) {
-			ImWchar codepoint;
-			i = CodePoint::read(i, end, &codepoint);
+			const auto glyph = Glyph::readUtf8(i, end);
+			const auto codepoint = glyph.codepoint;
 
 			if (codepoint == '\t') {
 				const auto spaces = config.tabSize - (columns % config.tabSize);
@@ -3038,7 +3044,7 @@ void TextEditor::tabsToSpaces() {
 
 			} else {
 				char utf8[4];
-				output.append(utf8, CodePoint::write(utf8, codepoint));
+				output.append(utf8, glyph.writeUtf8(utf8));
 				columns += CodePoint::getGlyphWidth(codepoint);
 			}
 		}
@@ -3061,8 +3067,8 @@ void TextEditor::spacesToTabs() {
 		size_t spaces = 0;
 
 		while (i < end) {
-			ImWchar codepoint;
-			i = CodePoint::read(i, end, &codepoint);
+			const auto glyph = Glyph::readUtf8(i, end);
+			const auto codepoint = glyph.codepoint;
 
 			if (codepoint == ' ') {
 				spaces++;
@@ -3099,7 +3105,7 @@ void TextEditor::spacesToTabs() {
 
 				} else {
 					char utf8[4];
-					output.append(utf8, CodePoint::write(utf8, codepoint));
+					output.append(utf8, glyph.writeUtf8(utf8));
 					columns += CodePoint::getGlyphWidth(codepoint);
 				}
 			}
@@ -3343,19 +3349,20 @@ void TextEditor::Cursor::adjustForInsert(DocPos insertStart, DocPos insertEnd) {
 //
 
 TextEditor::DocPos TextEditor::Cursor::adjustCoordinateForDelete(DocPos position, DocPos deleteStart, DocPos deleteEnd) {
-	if (deleteStart.line == deleteEnd.line) {
-		if (position.line == deleteEnd.line) {
-			position.index -= deleteEnd.index - deleteStart.index;
-		}
-
-	} else {
-		position.line -= deleteEnd.line - deleteStart.line;
-
-		if (position.line == deleteEnd.line) {
-			position.index -= deleteEnd.index;
-		}
+	// CyUI: a position inside the deleted range lands on its start; subtracting would wrap below zero
+	if (position <= deleteStart) {
+		return position;
 	}
 
+	if (position <= deleteEnd) {
+		return deleteStart;
+	}
+
+	if (position.line == deleteEnd.line) {
+		position.index = position.index - deleteEnd.index + deleteStart.index;
+	}
+
+	position.line -= deleteEnd.line - deleteStart.line;
 	return position;
 }
 
@@ -3613,6 +3620,11 @@ void TextEditor::Cursors::adjustForInsert(iterator start, DocPos insertStart, Do
 	auto first = includeCurrent ? start : start + 1;
 
 	for (auto cursor = first; cursor < end(); cursor++) {
+		// CyUI: cursors are sorted; an edit inside one line cannot move those on later lines
+		if (insertStart.line == insertEnd.line && cursor->getSelectionStart().line > insertStart.line) {
+			break;
+		}
+
 		cursor->adjustForInsert(insertStart, insertEnd);
 	}
 }
@@ -3626,6 +3638,10 @@ void TextEditor::Cursors::adjustForDelete(iterator start, DocPos deleteStart, Do
 	auto first = includeCurrent ? start : start + 1;
 
 	for (auto cursor = first; cursor < end(); cursor++) {
+		if (deleteStart.line == deleteEnd.line && cursor->getSelectionStart().line > deleteEnd.line) {
+			break;
+		}
+
 		cursor->adjustForDelete(deleteStart, deleteEnd);
 	}
 }
@@ -5370,7 +5386,7 @@ void TextEditor::renderFindReplace() {
 			inputString("###replace", &replaceText);
 			ImGui::SameLine();
 
-			const bool disableReplaceButtons = !findText.size() || !replaceText.size();
+			const bool disableReplaceButtons = !findText.size();
 
 			if (disableReplaceButtons) {
 				ImGui::BeginDisabled();
@@ -5632,11 +5648,16 @@ void TextEditor::findAll() {
 
 void TextEditor::replace() {
 	if (findText.size()) {
-		if (!cursors.anyHasSelection()) {
-			selectNextOccurrenceOf(findText, caseSensitiveFind, wholeWordFind);
+		// CyUI: only ever replace a match, never an unrelated selection
+		const auto selected = cursors.getCurrent();
+		DocPos start, end;
+
+		if (document.findText(selected.getSelectionStart(), findText, caseSensitiveFind, wholeWordFind, start, end)) {
+			if (start == selected.getSelectionStart() && end == selected.getSelectionEnd()) {
+				replaceTextInCurrentCursor(replaceText);
+			}
 		}
 
-		replaceTextInCurrentCursor(replaceText);
 		selectNextOccurrenceOf(findText, caseSensitiveFind, wholeWordFind);
 		focusOnEditor = true;
 		focusOnFind = false;
@@ -6612,7 +6633,7 @@ static LineBreakRange32 lineBreak32[] = {
 template <typename T, typename C>
 LBC lineBreakRangeFind(const T& table, C codepoint) {
 	auto low = std::begin(table);
-	auto high = std::end(table);
+	auto high = std::end(table) - 1; // CyUI: last element, not one past it
 
 	while (low <= high) {
 		auto mid = low + (high - low) / 2;
@@ -10210,19 +10231,21 @@ std::string_view::const_iterator TextEditor::CodePoint::skipBOM(std::string_view
 
 std::string_view::const_iterator TextEditor::CodePoint::read(std::string_view::const_iterator i, std::string_view::const_iterator end, ImWchar *codepoint) {
 	// parse a UTF-8 sequence into a unicode codepoint and return updated iterator
+	// CyUI: a lead byte without its continuation bytes is one invalid byte, it must not swallow what follows
+	const auto tail = [&](int n) { return i + n < end && (uch(*(i + n)) & 0xC0) == 0x80; };
 	if (i < end && (uch(*i) & 0x80) == 0) {
 		*codepoint = uch(*i);
 		++i;
 
-	} else if (i + 1 < end && (uch(*i) & 0xE0) == 0xC0) {
+	} else if (tail(1) && (uch(*i) & 0xE0) == 0xC0) {
 		*codepoint = ((uch(*i) & 0x1f) << 6) | (uch(*(i + 1)) & 0x3f);
 		i += 2;
 
-	} else if (i + 2 < end && (uch(*i) & 0xF0) == 0xE0) {
+	} else if (tail(1) && tail(2) && (uch(*i) & 0xF0) == 0xE0) {
 		*codepoint = ((uch(*i) & 0x0f) << 12) | ((uch(*(i + 1)) & 0x3f) << 6) | (uch(*(i + 2)) & 0x3f);
 		i += 3;
 
-	} else if (i + 3 < end && (uch(*i) & 0xF8) == 0xF0) {
+	} else if (tail(1) && tail(2) && tail(3) && (uch(*i) & 0xF8) == 0xF0) {
 #if defined(IMGUI_USE_WCHAR32)
 		*codepoint = ((uch(*i) & 0x07) << 18) | ((uch(*(i + 1)) & 0x3f) << 12) | ((uch(*(i + 2)) & 0x3f) << 6) | (uch(*(i + 3)) & 0x3f);
 #else
@@ -10291,7 +10314,7 @@ size_t TextEditor::CodePoint::write(char* start, ImWchar codepoint) {
 template <typename T, typename C>
 bool rangeContains(const T& table, C codepoint) {
 	auto low = std::begin(table);
-	auto high = std::end(table);
+	auto high = std::end(table) - 1; // CyUI: last element, not one past it
 
 	while (low <= high) {
 		auto mid = low + (high - low) / 2;
@@ -10479,7 +10502,7 @@ bool TextEditor::CodePoint::isUpper(ImWchar codepoint) {
 template <typename T, typename C>
 bool rangeFind(const T& table, C codepoint) {
 	auto low = std::begin(table);
-	auto high = std::end(table);
+	auto high = std::end(table) - 1; // CyUI: last element, not one past it
 
 	while (low <= high) {
 		auto mid = low + (high - low) / 2;
@@ -10576,7 +10599,7 @@ size_t TextEditor::CodePoint::getGlyphWidth(ImWchar codepoint) {
 template <typename T, typename C>
 const CaseRange<C>* caseRangeFind(const T& table, C codepoint) {
 	auto low = std::begin(table);
-	auto high = std::end(table);
+	auto high = std::end(table) - 1; // CyUI: last element, not one past it
 
 	while (low <= high) {
 		auto mid = low + (high - low) / 2;
@@ -14269,10 +14292,10 @@ void TextEditor::SetSharedSyntaxTokens(const std::vector<SharedSyntaxToken>& tok
     for (auto& row : document) for (auto& glyph : row) glyph.sharedSyntaxColor=Color::count;
     for (const auto& token : tokens) for (size_t at=token.start;at<token.end;++at)
         document[token.line][at].sharedSyntaxColor=token.color;
-    sharedSyntaxVersion=transactions.getVersion();
+    sharedSyntax=true;
 }
 TextEditor::Color TextEditor::GetSharedSyntaxColor(DocPos position) const {
     if (position.line>=document.size() || position.index>=document[position.line].size()) return Color::text;
     const auto& glyph=document[position.line][position.index];
-    return sharedSyntaxVersion==transactions.getVersion() && glyph.sharedSyntaxColor!=Color::count ? glyph.sharedSyntaxColor : glyph.color;
+    return sharedSyntax && glyph.sharedSyntaxColor!=Color::count ? glyph.sharedSyntaxColor : glyph.color;
 }

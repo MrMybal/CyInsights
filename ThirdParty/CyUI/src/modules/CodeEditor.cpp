@@ -7,11 +7,36 @@ struct CodeEditor::Impl {
     TextEditor::Language custom;
     bool changed = false;
     std::string original, baseline;
-    bool crlf = false, syntaxEnabled = true;
+    std::string newline = "\n"; // line ending written back after an edit
+    bool syntaxEnabled = true;
     CodeLanguage language = CodeLanguage::plain;
-    std::size_t parsedVersion = ~std::size_t(0);
+    std::size_t parsedVersion = ~std::size_t(0), parsedBytes = 0;
     std::uint64_t languageRevision = 0;
+    std::size_t drawnVersion = ~std::size_t(0);
+    double editedAt = 0;
 };
+namespace {
+// Above this size a new lexical pass costs more than a frame: it waits for a pause in the typing.
+constexpr std::size_t largeDocument = 256 * 1024;
+constexpr double lexicalDelay = .15;
+
+// The native document only splits lines at '\n'.
+std::string withoutLoneReturns(std::string text) {
+    for (std::size_t i = text.find('\r'); i != std::string::npos; i = text.find('\r', i + 1))
+        if (i + 1 == text.size() || text[i + 1] != '\n')
+            text[i] = '\n';
+    return text;
+}
+std::string commonNewline(const std::string &text) {
+    std::size_t crlf = 0, lf = 0, cr = 0;
+    for (std::size_t i = text.find_first_of("\r\n"); i != std::string::npos; i = text.find_first_of("\r\n", i + 1)) {
+        if (text[i] == '\n') ++lf;
+        else if (i + 1 < text.size() && text[i + 1] == '\n') { ++crlf;++i; }
+        else ++cr;
+    }
+    return crlf && crlf >= lf && crlf >= cr ? "\r\n" : cr > lf ? "\r" : "\n";
+}
+} // namespace
 CodeEditor::CodeEditor() : impl_(std::make_unique<Impl>()) {
     impl_->editor.SetInsertSpacesOnTabs(false);
     impl_->editor.SetTransactionCallback([this](const auto &) { impl_->changed = true; });
@@ -21,25 +46,27 @@ void CodeEditor::setText(const std::string &value) {
     setText(value, false);
 }
 void CodeEditor::setText(const std::string &value, bool resetHistory) {
-    if (resetHistory || text() != value)
-        impl_->editor.SetText(value);
+    if (resetHistory || text() != value) {
+        impl_->editor.SetText(withoutLoneReturns(value));
+        impl_->parsedVersion = ~std::size_t(0);
+    }
     impl_->original = value;
     impl_->baseline = impl_->editor.GetText();
-    impl_->crlf = value.find("\r\n") != std::string::npos;
+    impl_->newline = commonNewline(value);
     impl_->changed = false;
-    impl_->parsedVersion = ~std::size_t(0);
 }
 std::string CodeEditor::text() const {
     const auto current = impl_->editor.GetText();
     if (current == impl_->baseline)
         return impl_->original;
-    if (!impl_->crlf)
+    if (impl_->newline == "\n")
         return current;
     std::string result;
     for (char c : current) {
         if (c == '\n')
-            result += '\r';
-        result += c;
+            result += impl_->newline;
+        else
+            result += c;
     }
     return result;
 }
@@ -65,6 +92,9 @@ void CodeEditor::setLanguage(CodeLanguage language) {
     impl_->custom.name=codeLanguageInfo(language).name;
     impl_->custom.keywords.clear();impl_->custom.declarations.clear();impl_->custom.identifiers.clear();
     impl_->custom.preprocess=0;
+    const auto comments=codeLanguageComments(language);
+    impl_->custom.singleLineComment=comments.line;
+    impl_->custom.commentStart=comments.blockStart;impl_->custom.commentEnd=comments.blockEnd;
     impl_->editor.SetLanguage(language==CodeLanguage::plain ? nullptr : &impl_->custom);
     impl_->editor.ClearSharedSyntaxTokens();
 }
@@ -74,7 +104,9 @@ void CodeEditor::refreshSyntax() {
     const auto languageRevision=codeLanguageRevision();
     if (impl_->parsedVersion==revision && impl_->languageRevision==languageRevision) return;
     const auto raw=impl_->editor.GetText();
-    const auto tokens=highlightCode(raw,impl_->language);
+    std::vector<CodeToken> tokens;
+    try { tokens=highlightCode(raw,impl_->language); }
+    catch (const std::exception &) {} // too large, or a failing plugin: plain text until the next change
     std::vector<TextEditor::SharedSyntaxToken> spans;
     using C=TextEditor::Color;
     auto nativeRole=[](TokenRole role) {
@@ -115,10 +147,19 @@ void CodeEditor::refreshSyntax() {
         }
     }
     impl_->editor.SetSharedSyntaxTokens(spans);impl_->parsedVersion=revision;impl_->languageRevision=languageRevision;
+    impl_->parsedBytes=raw.size();
 }
 bool CodeEditor::draw(const char *id, ImVec2 size) {
-    refreshSyntax();
     auto &p = impl_->editor;
+    const auto revision = p.GetTextRevision();
+    if (impl_->drawnVersion != revision) {
+        impl_->drawnVersion = revision;
+        impl_->editedAt = ImGui::GetTime();
+    }
+    // Colours travel with their glyphs until the pass is due.
+    if (impl_->parsedVersion == ~std::size_t(0) || impl_->parsedBytes < largeDocument ||
+        ImGui::GetTime() - impl_->editedAt >= lexicalDelay)
+        refreshSyntax();
     p.SetFindButtonLabel(trLabel("Find"));
     p.SetFindAllButtonLabel(trLabel("Find All"));
     p.SetReplaceButtonLabel(trLabel("Replace"));

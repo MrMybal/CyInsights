@@ -1,10 +1,12 @@
 #pragma once
 #include "cyui/Core.h"
 #include "cyui/Interaction.h"
+#include "cyui/detail/Draw.h"
 #include <imgui_internal.h>
 #include <string>
 #include <string_view>
 #include <cctype>
+#include <cstdio>
 
 namespace cyui::detail {
 inline int resizeText(ImGuiInputTextCallbackData *data) {
@@ -23,6 +25,17 @@ inline bool inputText(const char *id, std::string &text, ImGuiInputTextFlags fla
                                          &text);
     return ImGui::InputText(id, text.data(), text.capacity() + 1, flags, resizeText, &text);
 }
+// The pointer has left the spot where the button went down. Until then a gesture is a plain click and
+// must not change the model. Also valid on the frame that releases the button.
+inline bool pointerDragged(ImGuiMouseButton button = 0) {
+    const auto &io = ImGui::GetIO();
+    const float threshold = dp(3), x = io.MousePos.x - io.MouseClickedPos[button].x,
+                y = io.MousePos.y - io.MouseClickedPos[button].y;
+    return ImGui::IsMouseDragPastThreshold(button, threshold) ||
+           (ImGui::IsMousePosValid() && x * x + y * y >= threshold * threshold);
+}
+// Losing the application focus releases the button at an invalid position: cancel, never commit it.
+inline bool pointerLost() { return ImGui::GetIO().AppFocusLost || !ImGui::IsMousePosValid(); }
 inline std::string folded(std::string value) {
     for (auto &c : value)
         if (static_cast<unsigned char>(c) < 128)
@@ -105,6 +118,22 @@ template <class F> void forEachTick(double low, double high, double step, F &&dr
         draw(t);
         last = t;
     }
+}
+// Text for an axis tick: `digits` significant digits, more when neighbouring ticks would read the same
+// because the range lies far from zero.
+inline std::string tickLabel(double value, const Range &range, double step, int digits) {
+    const double largest = std::max(std::abs(range.min), std::abs(range.max));
+    const double needed = step > 0 && largest > 0 ? std::ceil(std::log10(largest / step)) + 1 : 0;
+    if (needed > digits) {
+        const double whole = largest < 1e9 ? std::floor(std::log10(largest)) + 1 : 0; // no exponent below 1e9
+        digits = int(std::clamp(std::max(needed, whole), 1., 15.));
+    }
+    // 20000 rather than 2e+04.
+    for (double limit = std::pow(10., digits); digits < 7 && std::abs(value) + .5 >= limit; limit *= 10)
+        ++digits;
+    char text[48];
+    std::snprintf(text, sizeof(text), "%.*g", digits, value);
+    return text;
 }
 // A list row whose pitch is exactly its height (no ItemSpacing), so clipper heights, content sizes
 // and scroll targets computed from `size.y` line up with the rows.

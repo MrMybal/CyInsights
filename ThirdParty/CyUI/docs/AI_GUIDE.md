@@ -411,6 +411,8 @@ bar, status bar, sidebar, then dock space.
 - `beginModal(title, &open, width)` / `endModal()`. Call `endModal` only
   when `beginModal` returned true. `modalButtons(confirm, cancel, danger)`
   returns 1 for confirm and 2 for cancel. Enter confirms and Escape cancels.
+  With the keyboard focus shown on another control, Enter goes to that control.
+  Lowering the `open` flag closes the modal, for example when the work it reports ends.
   Modals can nest: each `modalButtons` closes its own modal.
 - `alignRight(width)`, `buttonWidth(label)`
 
@@ -426,6 +428,9 @@ theme's style.
   - 4–19 the optional modules
   - 20 layout (the application shell), 21 filtering (menus and panels)
   - 38 envelopes (ADSR/AHDSR and reusable curve fills)
+  - 39 terminal (live shell in the native galleries, built-in VT preview elsewhere)
+  - 40 image comparison, 41 hex view, 42 video scopes and sparkline, 43 tasks,
+    44 search results and text marks, 45 graph navigation, 46 timeline overview
 - `showGallery(&open, selectTab, GalleryResources)`: the same, with host
   resources for the module pages: `texture`, `width` and `height` (Images,
   Viewport), `web` (a live Web backend) and `previewCommands`.
@@ -526,7 +531,7 @@ draw->AddRect(selMin, selMax, p.accent, 0, 0, cyui::dp(1.5f));
 - `cyui_demo.exe --capture out.bmp --theme navy --tab 2 [--comfortable]`
   renders 40 frames, writes the window to a BMP and quits. Use it to check a
   theme visually without a person at the screen. `--tab` takes a gallery
-  page, 0 to 21.
+  page, 0 to 46.
 - Add `--gallery-only` to show the gallery across the window instead of the
   full demo's docking layout. This also works interactively and does not change
   the library's rendering backend.
@@ -558,6 +563,7 @@ symmetrically; `zoomRange` keeps the pointer anchor fixed.
 Interactive model editors return begin/update/commit/cancel proposals. Apply a
 commit to the application model and record one Undo transaction. A revision
 change cancels a stale active edit; advance it when the external model is replaced.
+A click that does not move, Escape and losing the window focus also end in `cancel`.
 Atomic actions can commit immediately. Do not overwrite the external model with
 all preview updates unless the application deliberately owns that preview layer.
 
@@ -601,6 +607,14 @@ cyui::PlotOptions options;
 options.formatX = [](double hz) { return formatFrequency(hz); };
 auto hover = cyui::plot("##response", state, {&line, 1}, cyui::dp(0, 220), options);
 ```
+
+Use `sparkline(id, ArrayView<Point>, size, options)` for a compact trend with
+optional fixed limits and an area fill. Non-finite samples leave gaps.
+`videoScope(id, planes, size, options)` draws prepared row-major density planes
+as a luma waveform, RGB parade, or vectorscope. Rows run from top to bottom.
+Pass planes in R, G, B order for the parade. `ceiling` and `gamma` apply to
+all planes, and the hover result identifies the source bin. The host prepares
+the measurements and owns their color-space interpretation.
 
 ### Envelopes and reusable curve fills
 
@@ -714,6 +728,18 @@ drag clips or their edges to move/trim. Locked clips/readOnly are respected.
 Blank drag selects a time interval; the ruler requests seeking. TimelineOptions
 supplies playhead, snap/minDuration, revision, formatTime, snapTime and drawClip.
 Time units and frame/sample rounding remain the application's responsibility.
+
+`TimelineOptions::overview` adds a draggable summary with pointer-centered
+wheel zoom and double-click to fit. `timelineNavigator` can also control a
+standalone visible range. `TimelineInterval` supplies clickable colored ranges,
+and `TimelineResult::interval` returns their ID. `snapTargets` uses a screen-space
+tolerance before falling back to the host's normal snap callback or grid.
+
+For graph navigation, set `NodeState::reveal` to center and select a node by
+its ID, or draw a filtered `nodeNavigator` with host descriptions. `graphChanges`
+shows host-prepared changes and provides navigation. Pass the same changes to
+`NodeOptions::changes` for colored graph overlays. To draw a removed element in
+the graph, supply its old geometry and use a read-only graph view.
 
 ### Audio controls and prepared signal views
 
@@ -898,7 +924,7 @@ uses screen coordinates within the current clip.
 `CodeDocument::setText(text, language, revision)` preserves original UTF-8 bytes,
 tabs, CRLF and final-newline state. Display lines expand tabs to four columns and
 carry lexical spans. Languages include plain, C++, C#, Python, JavaScript,
-TypeScript, Rust, GLSL, HLSL, JSON, Lua, SQL, INI and Markdown. Lexical coloring is a
+TypeScript, Rust, Zig, ZON, GLSL, HLSL, JSON, Lua, SQL, INI and Markdown. Lexical coloring is a
 presentation heuristic; supply semantic parser/LSP results as overlays when needed.
 
 - `setOverlays(SourceSpan[], revision)` accepts zero-based lines and raw UTF-8
@@ -910,7 +936,12 @@ presentation heuristic; supply semantic parser/LSP results as overlays when need
 - `CodeEditor::setText/text/setLanguage/setReadOnly/draw` wraps the optional MIT
   native TextEditor. draw returns document-changed. `native()` exposes advanced
   TextEditor hooks for completion, annotations, cursors, wrapping and Undo/Redo;
-  include TextEditor.h and handle document storage/revisions in the host.
+  include TextEditor.h and handle document storage/revisions in the host. When
+  the last highlighted snapshot was at least 256 KiB, `draw` waits for 150 ms
+  of idle time after edits. Call `refreshSyntax()` to update immediately.
+  A highlighter that throws leaves plain text. After
+  an edit, `text()` writes the most frequent line ending of the loaded text. Input
+  must be UTF-8: invalid bytes become U+FFFD.
 - `PagedCodeEditor` (same CodeEditor target, `modules/PagedCodeEditor.h`) draws
   virtual line fragments without copying an entire file into TextEditor. Code's
   `CodePaging.h` provides the C++17 contracts, UTF-8 validator and streaming line
@@ -919,6 +950,8 @@ presentation heuristic; supply semantic parser/LSP results as overlays when need
   UI thread. Discard/cancel stale reads. Edit results are **proposals**: validate
   and commit one host Undo transaction, then `acceptEdit`; otherwise `rejectEdit`.
   Recover `cancelledInput` instead of dropping user text after an external change.
+  After such a change, typed text and `replaceSelection` wait for the page that shows
+  the caret, so their proposal can arrive a few frames later.
   The host supplies contextual byte spans, file I/O, search, clipboard extraction
   across uncached pages, Undo and semantic services. UTF-16 positions, UTF-8 byte
   spans and display cells are separate. Basic single-selection editing is not
@@ -979,11 +1012,25 @@ Folder parents and thumbnails are host data; querying/scanning/loading stays out
 | `transformGizmo(id, TransformState&, Transform2D, options)` | 2D move/scale/rotation overlay, projection/unprojection callbacks |
 | `gizmo3D(id, Gizmo3DState&, matrix, view, projection, rect, options)` | Optional host ImGuizmo adapter for column-major scene transforms |
 
-Image: wheel zooms, middle drag pans, double-click fits; the crop tool returns a
-rectangle, and Escape restores the previous selection. Gradient: double-click
+Image: wheel zooms at the pointer and double-click fits. In `ImageTool::inspect`,
+drag with the left button to pan. A short left click selects a pixel on release.
+Middle drag and Space+left pan in both tools. In `ImageTool::crop`, left drag
+returns a rectangle and Escape restores the previous selection. Use
+`imageViewToolbar(id, state)` for Fit, 100%, and center-anchored zoom buttons.
+Gradient: double-click
 adds an interpolated stop, drag moves it, right-click removes a stop when more
 than two remain. Host color editors change stop colors. Texture lifetime, color
 management and document transforms remain host-owned.
+
+`imageCompare(id, state, first, second, size, options)` supports synchronized
+side-by-side, wipe and blink comparisons. Both textures share the upper-left
+pixel origin and scale. Pass labels and optional `ImageAnnotation` rectangles in
+the first image's pixel coordinates. `ImageCompareResult::selected` requests
+selection by ID. The wipe handle owns its left drag. Supply prepared textures
+for different renderings of the same source, including difference maps.
+Python exposes `image_viewport`, `image_view_toolbar` and `image_compare` in
+`cyui_modules.images`. Custom Python canvases can enable `left_pan=True` when
+the active tool leaves the left button available.
 
 The transform gizmo's handles are ImGui items: over a canvas (imageViewport,
 viewport, CanvasScope) they take the hover and the click, so nothing underneath reacts.
@@ -1005,10 +1052,69 @@ Link CyUI::ImGuizmo only when a compatible host target is supplied.
   returns a selected ID; LogState.levels masks debug/info/warning/error.
   `diagnosticList(id, rows, size)` displays source/line/column/message and returns
   a requested diagnostic ID. The host resolves source navigation.
+- `CyUI::Terminal` (`<cyui/modules/Terminal.h>`) is selected with `CYUI_MODULES=Terminal`.
+  The libvterm-backed grid supports UTF-8, scrollback, VT cursor and alternate-screen
+  modes, application mouse reporting, bracketed paste and ANSI colors mapped to the
+  CyUI palette. Use one `Terminal` and `TerminalViewState` per session and keep both
+  on the UI thread. Pull raw bytes from the host transport into `feed()`, draw the
+  grid, propagate cell dimensions when `terminalView()` returns true, and send
+  `takeInput()` back to the same transport. This includes VT replies as well as
+  keyboard and paste data. Keep pumping I/O while the panel is hidden. A program can
+  also resize the grid (`CSI 8;rows;columns t`): `size()` reports it, and the next
+  `terminalView()` restores the size of the view and returns true.
+
+  ```cpp
+  // session, terminal and terminalViewState are owned by the application.
+  terminal.feed(session.read());
+  if (cyui::terminalView("##shell", terminal, terminalViewState, cyui::dp(0, 360)))
+      session.resize(terminal.size());
+  if (auto bytes = terminal.takeInput(); !bytes.empty())
+      session.write(bytes);
+  ```
+
+  The native gallery starts a local shell on explicit action. The host reference
+  is in `examples/terminal/`, with ConPTY on Windows 10 1809+ and a PTY on Linux
+  and macOS. The Windows choices are Windows PowerShell and CMD. On Linux and
+  macOS, use the configured `SHELL` or explicit Bash. On Windows/Linux, use
+  Ctrl+Shift+C/V for the clipboard, and on macOS Cmd+C/V also work. Shift+Page
+  Up/Down browse scrollback. When an application requests mouse reporting it receives
+  the left, middle and right buttons and the wheel; Shift+drag still selects text and
+  Shift+right click opens the Copy/Paste menu. `Terminal::text()` exports plain UTF-8
+  and `reset()` starts a fresh screen and scrollback for a new connection.
+- `taskRow` and `taskPanel` (`CyUI::Diagnostics`) display host-owned task rows with
+  status, progress and an optional `LogBuffer`. Keep `TaskPanelState` per panel.
+  Handle `TaskPanelResult::cancel` in the application and publish subsequent
+  status changes through the rows. An empty progress value animates a running task.
+  With `LogState::follow` on, a log stays on its last line until the user scrolls up;
+  scrolling back to the end resumes it. Very long lines are cut on screen, not on copy.
+  Python offers `task_row` and `task_panel` in `cyui_modules.diagnostics`.
+- `CyUI::HexView` (`<cyui/modules/HexView.h>`) displays a virtual 64-bit byte
+  source in read-only hex and ASCII columns. Link `CyUI::HexView` or select
+  `CYUI_MODULES=HexView`. Set `HexSource::size` and provide a nonblocking `read`
+  callback over memory or a host paging cache. The callback can return a short
+  read while pages are pending. Supply `HexHighlight` ranges in file coordinates.
+  Set `HexViewState::reveal` to bring an offset on screen, or use the hex offset
+  field. `HexViewResult::selection` is a byte range. The clipboard is bounded.
+- `searchResults` (`CyUI::Code`) groups prepared `SearchHit` records by source,
+  displays marked excerpts, and reports the selected and requested reveal IDs.
+  Supply a `CodeDocument` preview through `SearchResultsOptions::preview` for a
+  selected hit. `annotatedText` independently displays selectable `TextMark`
+  ranges over plain UTF-8. Marks use half-open byte ranges with aligned UTF-8
+  boundaries. Advance the text revision whenever a large document changes.
 - `Document::setMarkdown` caches CommonMark/GFM blocks, nested inline styles,
   tasks, sized native images, spoilers, tables, anchors and code. `documentView`
   returns link/media/task/resize requests and selectable visible text. Assign
   nonblocking `DocumentServices` for cached native images and link previews.
+  Check the input size before calling `Document::setMarkdown` or
+  `DocumentEditor::setMarkdown`. Both throw `std::length_error` above 32 MiB.
+  Within that limit, exceeding the parser's block or nesting limits displays
+  the original Markdown as plain text.
+  `Document::revision()` is unique across documents, not a per-document counter.
+- `documentView` and `transcript` skip blocks outside the view, so
+  `DocumentState::hits` only covers what was laid out in the last frame. Keep one
+  `DocumentState` per document. `DocumentOptions::scrollToSource` is applied when its
+  value changes; the reader can then scroll freely. Both views copy readable text with
+  list markers, and tabs between table cells.
 - `transcript` uses the same renderer and stable message IDs for streamed content.
   `TranscriptMessage::attachments` contains host-owned image/file references;
   image services return native textures. Hover/right-click actions return
@@ -1019,6 +1125,8 @@ Link CyUI::ImGuizmo only when a compatible host target is supplied.
   Shift+Enter newline, Escape cancel, formatting and host clipboard import.
   Clear `MessageComposerState::text` after a successful send; set `focus=true`
   to return keyboard focus. Use stable nonzero IDs, including attachment IDs.
+  Give each `MessageComposerState` its own widget id: two drafts drawn under one id
+  share the active native input.
   Native example: `examples/markdown/` uses SDL3 on Windows/Linux/macOS, portable
   image codecs and isolated clipboard adapters for images/HTML/files, drag/drop,
   attachments and plain `.md` media. No OS or SDL headers enter CyUI modules.
@@ -1028,7 +1136,9 @@ Link CyUI::ImGuizmo only when a compatible host target is supplied.
   Shift+Enter line breaks, Backspace joins, caret navigation and typed Markdown recognition.
   Inline `<br>` serialization preserves breaks and block styles after blur/reload;
   native layout includes trailing empty lines and floating formatting requires a selection. `focus()`
-  requests keyboard focus at the current source caret. Web/CEF is optional;
+  requests keyboard focus at the current source caret. Copy in Live gives Markdown
+  source. `command()` returns false when nothing changed, for example undo without
+  history or inline formatting without selected text. Web/CEF is optional;
   native images, file attachments and rich clipboard import need no web runtime.
 - `transcript` virtualizes variable-height message rows with sparse height indexing,
   a bounded parsed cache and 64-bit logical scrolling. `TranscriptSource` supplies
@@ -1094,7 +1204,9 @@ if edit.committed:
 
 
 Python optional APIs are snake_case equivalents in the packages listed in
-[MODULES.md](MODULES.md). Python source offsets for SourceSpan are raw UTF-8
+[MODULES.md](MODULES.md). Python Markdown keeps link and image targets as written,
+without percent-encoding, so they match asset names and anchors; raw HTML blocks are
+shown as plain text. Python source offsets for SourceSpan are raw UTF-8
 bytes; displayed lexer spans use Python character indices. Do not mix those two
 coordinate systems. `CodeEditor` in Python offers native ImGui multiline Undo
 plus a syntax preview; C++ TextEditor advanced callbacks are not exposed there.
@@ -1137,10 +1249,16 @@ automation tests, platform validation and current input/backend limitations.
 
 ## Shared C++ syntax catalogue and plugin engines
 
-`CyUI::Code` owns 102 built-in syntax modes, including HLSL, GLSL and Verse. CodeEditor,
+`CyUI::Code` owns 104 built-in syntax modes, including Zig, ZON, HLSL, GLSL and Verse. CodeEditor,
 CodeDocument and Diff share it. Read [CODE.md](CODE.md) before implementing a host
 syntax extension. Use `codeLanguages()` for menus and `codeLanguageForPath()` for
-associations; avoid maintaining a second list in the application.
+associations. For `.zig` / `build.zig` and `.zon` / `build.zig.zon`, persist
+the IDs `zig` / `zon` for manual choices. Pass the resolved language to the
+reader, editor and diff. Both profiles work offline. ZON adds `nan` and `inf`
+to the shared literal syntax. Semantic overlays, ZLS and build services belong
+to the host. See the [native syntax guide](../Documentation/Documentation.html#/en/code).
+`codeLanguageComments(language)` returns the line and block comment markers; Ctrl+/ in
+CodeEditor uses the line marker and does nothing when it is empty.
 
 Register `CodeLanguageDefinition` with declarative rules, a built-in base and word
 lists, or a host callback returning validated UTF-8 byte spans. Registration and
@@ -1158,11 +1276,17 @@ hosts with richer syntax overlays can use `CodeEditor::setSyntaxEnabled(false)`.
 
 - Link `CyUI::DataGrid` for `GridModel` and `dataGrid`: cell edits, rectangular
   selection, TSV/CSV APIs, row/column structure, common formats and undo. Core only.
+  `dataGrid()` and `spreadsheet()` react to the keyboard only while they have the focus
+  themselves, not when a sibling field of the same window has it. Call
+  `ImGui::SetNextWindowFocus()` just before `dataGrid()` to give it the focus.
+  `GridModel::revision()` is unique across models (a copy keeps its value), so it can
+  key a cache even when the model is replaced.
 - `DocumentEditor` uses DataGrid for Live Markdown tables. Cell input accepts
   inline Markdown; source undo covers table changes.
 - `CyUI::Spreadsheet` provides `Workbook`, `SpreadsheetState`, `spreadsheet`,
   `evaluateWorkbook`, structural A1 rewrites and relative copy/paste. Calculation
-  is a bounded subset, not a complete Excel/OpenFormula engine.
+  is a bounded subset, not a complete Excel/OpenFormula engine. Formulas compare text
+  without regard to ASCII case, and `^` is left-associative, as in Excel.
 - `CyUI::RichDocument` provides `RichDocumentData`, `RichDocumentEditor` and native
   page layout. Double-click a paragraph/table/image to edit that block. Page setup
   controls dimensions, margins, header/footer and page fields. No browser is used.
@@ -1286,6 +1410,7 @@ records and `custom`/`customType` payloads; existing scalar/array envelopes stil
 Export enforces the same budgets as import. int64 values are JSON integers and never converted to double.
 Exact int64 literals are supported in expression entry; arithmetic on int64
 originals outside ±(2^53-1) is refused on platforms without wider floating point.
+On those platforms a result beyond that range is refused too.
 
 `commonProperties(objects)` keeps compatible fields, marks `mixed`, intersects
 bounds and respects read-only fields. Apply each commit to every matching object
@@ -1351,7 +1476,9 @@ It preserves ancestors during filtering, supports Ctrl/Shift selection and
 rename/duplicate/remove/visibility/lock requests. Drag onto a row to reparent;
 Shift-drop inserts before it; the root drop zone detaches to root. Cycles, locked
 sources/targets and host `canReparent` vetoes are enforced. The host applies edits,
-allocates IDs and decides subtree duplication/deletion semantics.
+allocates IDs and decides subtree duplication/deletion semantics. Reparent requests
+list only the topmost moved items: selected descendants follow their ancestor.
+Leaving the rename field commits a changed name; Escape drops it.
 
 Arrow keys navigate visible rows: Right expands or enters a child; Left collapses
 or selects the parent. Home/End/PageUp/PageDown, Ctrl/Shift selection, Space and
@@ -1369,6 +1496,10 @@ Ctrl+C/V exchanges quoted TSV. Rich cells contain typed property JSON; primitive
 cells retain plain text. Numeric cells accept arithmetic and bounds. Paste is validated atomically, including
 read-only rows/columns and the host callback. State/options revision cancels stale
 cell editing. `copyDataCells` and `pasteDataCells` expose the same model contract.
+Columns with `metadata.password` and records with a password field
+(`propertyHoldsPassword()`) are masked and copied as empty cells, and pasting an empty
+cell keeps the existing password. Call `copyDataCells(columns, rows, state)` for this
+(Python: `copy_data_cells(rows, state, columns)`); without columns the raw text is copied.
 
 ### FilePicker and command routing
 
@@ -1376,8 +1507,9 @@ cell editing. `copyDataCells` and `pasteDataCells` expose the same model contrac
 reports navigation, cancellation or accepted paths for openFile/openFiles/saveFile/
 directory modes. Supply async/VFS results on the next frame; stale/loading/error
 snapshots cannot be accepted. Filters are case-insensitive extensions, and save
-asks before replacing an existing entry. Paths are lexically restricted to the
-configured root; OS permissions, symlinks, existence checks at write time and
+asks before replacing an existing entry, ignoring ASCII case and trailing dots or
+spaces. Paths are lexically restricted to the configured root; `C:/` and
+`//server/share` are valid roots; OS permissions, symlinks, existence checks at write time and
 actual filesystem operations belong to the host. No OS picker is created.
 
 `CommandRegistry` owns common command metadata for palette snapshots, menuItem,

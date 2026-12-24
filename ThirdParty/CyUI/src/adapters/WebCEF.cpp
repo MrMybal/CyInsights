@@ -301,11 +301,11 @@ class Client final : public CefClient,
         const auto url = request->GetURL().ToString();
         if (url == "about:blank")
             return false;
-        s_->loaded = false;
         if (!s_->options.policy.allows(url)) {
             s_->external(url, userGesture, true, frame->GetURL().ToString());
             return true;
         }
+        s_->loaded = false;
         return false;
     }
     void OnLoadEnd(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame, int status) override {
@@ -318,15 +318,25 @@ class Client final : public CefClient,
     }
     void OnLoadError(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame, ErrorCode code, const CefString &text,
                      const CefString &url) override {
-        if (frame->IsMain() && code != ERR_ABORTED) {
-            s_->loaded = false;
+        if (!frame->IsMain())
+            return;
+        // An aborted navigation (a download, for example) leaves the previous page in place.
+        s_->loaded = code == ERR_ABORTED && s_->options.policy.allows(frame->GetURL().ToString());
+        if (code != ERR_ABORTED)
             s_->emit(WebEventKind::error, url, text);
-        }
     }
     bool OnConsoleMessage(CefRefPtr<CefBrowser>, cef_log_severity_t level, const CefString &message,
                           const CefString &source, int) override {
-        if (level >= LOGSEVERITY_ERROR)
-            s_->emit(WebEventKind::error, source, message.ToString().substr(0, 4096));
+        if (level >= LOGSEVERITY_ERROR) {
+            auto text = message.ToString();
+            if (text.size() > 4096) {
+                std::size_t end = 4096;
+                while (end && (static_cast<unsigned char>(text[end]) & 0xC0) == 0x80) // keep UTF-8 valid
+                    --end;
+                text.resize(end);
+            }
+            s_->emit(WebEventKind::error, source, text);
+        }
         return false;
     }
     bool OnProcessMessageReceived(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame, CefProcessId source,

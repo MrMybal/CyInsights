@@ -63,6 +63,46 @@ bool isCollection(const PropertyValue &value) {
     return std::holds_alternative<PropertyArray>(value) || std::holds_alternative<PropertySet>(value) ||
            std::holds_alternative<PropertyMap>(value);
 }
+// Searches what a row shows (leaf values and field names), never the JSON type names.
+bool valueMatches(const PropertyValue &value, const std::string &query) {
+    const auto any = [&](const auto &values) {
+        return std::any_of(values.begin(), values.end(),
+                           [&](const auto &element) { return valueMatches(element, query); });
+    };
+    if (auto array = std::get_if<PropertyArray>(&value))
+        return any(array->values);
+    if (auto set = std::get_if<PropertySet>(&value))
+        return any(set->values);
+    if (auto map = std::get_if<PropertyMap>(&value))
+        return std::any_of(map->entries.begin(), map->entries.end(), [&](const auto &entry) {
+            return valueMatches(entry.key, query) || valueMatches(entry.value, query);
+        });
+    if (auto object = std::get_if<PropertyObject>(&value))
+        return std::any_of(object->fields.begin(), object->fields.end(), [&](const auto &field) {
+            return detail::containsFolded(field.first, query) || valueMatches(field.second, query);
+        });
+    if (auto optional = std::get_if<PropertyOptional>(&value))
+        return optional->value && valueMatches(*optional->value, query);
+    return detail::containsFolded(propertyValueText(value), query);
+}
+// Drops every draft but keeps the measured rows. ImGui still reports the end of the edit it interrupts:
+// `cancelled` ignores that report. With `pending`, propertyEditor() returns the cancellation later.
+void resetDrafts(InspectorState &state, bool pending) {
+    for (auto &entry : state.drafts) {
+        auto &draft = entry.second;
+        const bool active = draft.active;
+        if (active && draft.activeId && ImGui::GetActiveID() == draft.activeId)
+            ImGui::ClearActiveID();
+        const auto height = draft.rowHeight;
+        const int seen = draft.seen;
+        draft = {};
+        draft.rowHeight = height;
+        draft.seen = seen;
+        draft.cancelled = active;
+        draft.active = active && pending;
+    }
+    state.elements.clear();
+}
 DrawEdit drawCollection(PropertyValue &collection, const Property &root, const InspectorOptions &options,
                         InspectorState &state, std::vector<std::string> &path) {
     DrawEdit out;
@@ -86,15 +126,11 @@ DrawEdit drawCollection(PropertyValue &collection, const Property &root, const I
         list.visible.clear();
         const auto query = detail::folded(list.query);
         for (std::size_t n = 0; n < count; ++n) {
-            bool matches = query.empty();
+            // The row being edited stays, or its field would vanish with the edit.
+            bool matches = query.empty() || int(n) == list.activeRow;
             if (!matches) {
                 const auto &value = values ? (*values)[n] : map->entries[n].value;
-                try {
-                    matches = detail::containsFolded(propertyValueKey(value), query) ||
-                              (map && detail::containsFolded(propertyValueKey(map->entries[n].key), query));
-                } catch (const std::exception &) {
-                    matches = detail::containsFolded(propertyValueText(value), query);
-                }
+                matches = valueMatches(value, query) || (map && valueMatches(map->entries[n].key, query));
             }
             if (matches)
                 list.visible.push_back(n);
@@ -118,8 +154,9 @@ DrawEdit drawCollection(PropertyValue &collection, const Property &root, const I
                 list.selection.clear();
             if (a > b)
                 std::swap(a, b);
+            const std::unordered_set<std::size_t> kept(list.selection.begin(), list.selection.end());
             for (; a != list.visible.end() && a <= b; ++a)
-                if (std::find(list.selection.begin(), list.selection.end(), *a) == list.selection.end())
+                if (!kept.count(*a))
                     list.selection.push_back(*a);
         } else {
             auto found = std::find(list.selection.begin(), list.selection.end(), row);
@@ -143,7 +180,9 @@ DrawEdit drawCollection(PropertyValue &collection, const Property &root, const I
     };
     if (ImGui::BeginChild("##array", {0, dp(std::max(60.f, options.arrayHeight))}, ImGuiChildFlags_Borders)) {
         const auto pitch = ImGui::GetFrameHeightWithSpacing();
-        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) && !ImGui::GetIO().WantTextInput) {
+        // A nested collection opens in a popup and handles its own keys.
+        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows | ImGuiFocusedFlags_NoPopupHierarchy) &&
+            !ImGui::GetIO().WantTextInput) {
             if (ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_A))
                 list.selection = list.visible;
             if (!root.readOnly && ImGui::IsKeyPressed(ImGuiKey_Delete) && !list.selection.empty())
@@ -220,7 +259,8 @@ DrawEdit drawCollection(PropertyValue &collection, const Property &root, const I
                 if (options.clipboard && ImGui::BeginPopup("##elementMenu")) {
                     if (!selected)
                         list.selection = {row};
-                    if (ImGui::MenuItem(trLabel("Copy as JSON").c_str(), nullptr, false, !root.password)) {
+                    if (ImGui::MenuItem(trLabel("Copy as JSON").c_str(), nullptr, false,
+                                        !root.password && !propertyHoldsPassword(value))) {
                         try {
                             ImGui::SetClipboardText(propertyToJson(childField(root, value)).c_str());
                         } catch (const std::exception &e) {
@@ -236,15 +276,17 @@ DrawEdit drawCollection(PropertyValue &collection, const Property &root, const I
                     if (ImGui::MenuItem(trLabel("Duplicate selection").c_str(), nullptr, false,
                                         !root.readOnly && array))
                         command = 2;
+                    const auto [first, last] =
+                        std::minmax_element(list.selection.begin(), list.selection.end());
                     if (ImGui::MenuItem(trLabel("Move up").c_str(), nullptr, false,
-                                        !root.readOnly && array && row > 0)) {
+                                        !root.readOnly && array && *first > 0)) {
                         command = 3;
-                        before = row - 1;
+                        before = *first - 1;
                     }
                     if (ImGui::MenuItem(trLabel("Move down").c_str(), nullptr, false,
-                                        !root.readOnly && array && row + 1 < count)) {
+                                        !root.readOnly && array && *last + 1 < count)) {
                         command = 3;
-                        before = row + 2;
+                        before = *last + 2;
                     }
                     if (ImGui::MenuItem(trLabel("Remove selection").c_str(), nullptr, false, !root.readOnly))
                         command = 1;
@@ -309,8 +351,8 @@ DrawEdit drawCollection(PropertyValue &collection, const Property &root, const I
         if (ghostButton(trLabel("Edit selection...").c_str())) {
             const auto row = list.selection.front();
             const auto &value = values ? (*values)[row] : map->entries[row].value;
-            list.bulkText = numberText(value);
-            if (list.bulkText.empty()) {
+            list.bulkText = root.password ? std::string{} : numberText(value);
+            if (list.bulkText.empty() && !root.password && !propertyHoldsPassword(value)) {
                 try {
                     list.bulkText = propertyToJson(childField(root, value));
                 } catch (const std::exception &e) {
@@ -656,17 +698,16 @@ Edit<PropertyValue> propertyEditor(const char *id, InspectorState &s, const Prop
                                    const InspectorOptions &options) {
     ScopedID scope(id);
     ItemScope key(p.id);
-    bool cancelled = false;
     if (s.revision != revision) {
-        const auto found = s.drafts.find(p.id);
-        cancelled = found != s.drafts.end() && found->second.active;
-        s.drafts.clear();
-        s.elements.clear();
+        resetDrafts(s, true);
         s.pending.clear();
         s.lists.clear();
         s.revision = revision;
     }
     auto &draft = s.drafts[p.id];
+    const bool interrupted = draft.active && draft.cancelled; // by a new revision
+    if (interrupted)
+        draft.active = false;
     const bool cached = isCollection(p.value) || std::holds_alternative<PropertyObject>(p.value) ||
                         std::holds_alternative<PropertyOptional>(p.value);
     if (!draft.active && (!cached || !draft.initialized)) {
@@ -675,12 +716,31 @@ Edit<PropertyValue> propertyEditor(const char *id, InspectorState &s, const Prop
     }
     std::vector<std::string> path;
     auto edit = drawValue(draft.value, p, options, s, path);
+    if (interrupted || (draft.cancelled && !edit.active)) {
+        draft.value = p.value;
+        draft.cancelled = false;
+        return interrupted ? Edit<PropertyValue>{EditPhase::cancel, p.value} : Edit<PropertyValue>{};
+    }
+    draft.cancelled = false;
     if (p.readOnly) {
         if (edit.changed)
             draft.value = p.value;
         return {};
     }
-    EditPhase phase = cancelled ? EditPhase::cancel : EditPhase::none;
+    if (edit.active && ImGui::GetActiveID())
+        draft.activeId = ImGui::GetActiveID();
+    if (draft.active && (edit.cancelled || ((edit.active || edit.deactivated) &&
+                                            ImGui::IsKeyPressed(ImGuiKey_Escape, false)))) {
+        if (edit.active) {
+            ImGui::ClearActiveID();
+            draft.cancelled = true;
+        }
+        draft.value = draft.before;
+        draft.active = draft.initialized = false;
+        draft.error.clear();
+        return {EditPhase::cancel, draft.value};
+    }
+    EditPhase phase = EditPhase::none;
     if (edit.activated && !draft.active) {
         draft.before = p.value;
         draft.active = true;
@@ -702,13 +762,7 @@ Edit<PropertyValue> propertyEditor(const char *id, InspectorState &s, const Prop
         } else
             phase = EditPhase::none;
     }
-    if (draft.active &&
-        (edit.cancelled || ((edit.active || edit.deactivated) && ImGui::IsKeyPressed(ImGuiKey_Escape)))) {
-        draft.value = draft.before;
-        draft.active = draft.initialized = false;
-        draft.error.clear();
-        phase = EditPhase::cancel;
-    } else if (draft.active && edit.deactivated && !edit.active && !edit.edited && !edit.changed) {
+    if (draft.active && edit.deactivated && !edit.active && !edit.edited && !edit.changed) {
         draft.value = draft.before;
         draft.active = draft.initialized = false;
         phase = EditPhase::cancel;
@@ -735,16 +789,11 @@ std::vector<PropertyEdit> inspector(const char *id, InspectorState &s, ArrayView
     ScopedID scope(id);
     for (auto &list : s.lists)
         list.second.renderedRows = 0;
-    std::unordered_set<ItemId> present;
     if (s.revision != revision) {
         for (auto &entry : s.drafts)
-            if (entry.second.active) {
-                if (entry.second.activeId && ImGui::GetActiveID() == entry.second.activeId)
-                    ImGui::ClearActiveID();
+            if (entry.second.active)
                 result.push_back({entry.first, {EditPhase::cancel, entry.second.before}});
-            }
-        s.drafts.clear();
-        s.elements.clear();
+        resetDrafts(s, false);
         s.pending.clear();
         for (auto &entry : s.lists) {
             entry.second.activeRow = -1;
@@ -755,13 +804,29 @@ std::vector<PropertyEdit> inspector(const char *id, InspectorState &s, ArrayView
     }
     if (!beginProperties("##properties"))
         return result;
+    if (const float scale = ImGui::GetFrameHeightWithSpacing() + ImGui::GetStyle().CellPadding.y;
+        s.rowScale != scale) {
+        s.rowScale = scale;
+        for (auto &entry : s.drafts)
+            entry.second.rowHeight = 0;
+    }
+    auto *table = ImGui::GetCurrentTable();
+    const auto endRow = [&] {
+        if (table->IsInsideRow)
+            ImGui::TableEndRow(table);
+        return table->RowPosY2;
+    };
+    const auto &context = *ImGui::GetCurrentContext();
+    const bool popup = context.OpenPopupStack.Size > context.BeginPopupStack.Size;
+    const int now = ImGui::GetFrameCount();
     std::size_t visible = 0;
     std::unordered_set<std::string> categories;
     for (std::size_t i = 0; i < properties.count; ++i) {
         const auto &p = properties[i];
-        present.insert(p.id);
+        const auto it = s.drafts.find(p.id);
+        if (it != s.drafts.end())
+            it->second.seen = now;
         if (options.filter && !propertyMatches(*options.filter, p, options.filterContext)) {
-            const auto it = s.drafts.find(p.id);
             if (it != s.drafts.end() && it->second.active) {
                 ItemScope key(p.id);
                 if (ImGui::GetActiveID() == ImGui::GetID("##value") ||
@@ -777,7 +842,8 @@ std::vector<PropertyEdit> inspector(const char *id, InspectorState &s, ArrayView
             continue;
         }
         ++visible;
-        if (options.categories && !p.category.empty() && categories.insert(p.category).second) {
+        if (options.categories && !p.category.empty() && (!i || p.category != properties[i - 1].category) &&
+            categories.insert(p.category).second) {
             ImGui::TableNextRow();
             ImGui::TableSetColumnIndex(0);
             const auto categoryLabel =
@@ -786,7 +852,11 @@ std::vector<PropertyEdit> inspector(const char *id, InspectorState &s, ArrayView
                 if (!s.collapsedCategories.erase(p.category))
                     s.collapsedCategories.insert(p.category);
             if (options.clipboard && ImGui::BeginPopupContextItem()) {
-                if (ImGui::MenuItem(trLabel("Copy category as JSON").c_str()))
+                bool secret = false;
+                for (std::size_t n = 0; n < properties.count; ++n)
+                    secret |= properties[n].category == p.category &&
+                              (properties[n].password || propertyHoldsPassword(properties[n].value));
+                if (ImGui::MenuItem(trLabel("Copy category as JSON").c_str(), nullptr, false, !secret))
                     try {
                         ImGui::SetClipboardText(propertyCategoryToJson(properties, p.category).c_str());
                     } catch (const std::exception &e) {
@@ -798,8 +868,7 @@ std::vector<PropertyEdit> inspector(const char *id, InspectorState &s, ArrayView
                     s.clipboardError = paste.error;
                     if (paste) {
                         result.insert(result.end(), paste.edits.begin(), paste.edits.end());
-                        s.drafts.clear();
-                        s.elements.clear();
+                        resetDrafts(s, false);
                         for (auto &list : s.lists)
                             list.second.activeRow = -1;
                     }
@@ -809,9 +878,8 @@ std::vector<PropertyEdit> inspector(const char *id, InspectorState &s, ArrayView
         }
         if (options.categories && !p.category.empty() && s.collapsedCategories.count(p.category) &&
             !(options.filter && options.filter->active())) {
-            auto found = s.drafts.find(p.id);
-            if (found != s.drafts.end() && found->second.active) {
-                auto &draft = found->second;
+            if (it != s.drafts.end() && it->second.active) {
+                auto &draft = it->second;
                 ItemScope key(p.id);
                 if (ImGui::GetActiveID() == ImGui::GetID("##value") ||
                     (draft.activeId && ImGui::GetActiveID() == draft.activeId))
@@ -822,7 +890,18 @@ std::vector<PropertyEdit> inspector(const char *id, InspectorState &s, ArrayView
             }
             continue;
         }
-        auto &draft = s.drafts[p.id];
+        auto &draft = it != s.drafts.end() ? it->second : s.drafts[p.id];
+        draft.seen = now;
+        const float top = endRow();
+        // One screen of margin keeps keyboard navigation going past the visible rows.
+        const float margin = table->InnerClipRect.GetHeight();
+        if (draft.rowHeight > 0 && !draft.active && !draft.cancelled && !draft.expressionOpen &&
+            draft.error.empty() && !popup &&
+            (top + draft.rowHeight < table->InnerClipRect.Min.y - margin ||
+             top > table->InnerClipRect.Max.y + margin)) {
+            ImGui::TableNextRow(0, draft.rowHeight);
+            continue;
+        }
         const bool cached = isCollection(p.value) || std::holds_alternative<PropertyObject>(p.value) ||
                             std::holds_alternative<PropertyOptional>(p.value);
         if (!draft.active && (!cached || !draft.initialized)) {
@@ -905,6 +984,7 @@ std::vector<PropertyEdit> inspector(const char *id, InspectorState &s, ArrayView
         const bool stale = draft.cancelled && !itemActive;
         draft.cancelled = false;
         if (stale) {
+            draft.value = p.value;
         } else if (!p.readOnly && escaped) {
             if (itemActive) {
                 ImGui::ClearActiveID();
@@ -953,7 +1033,8 @@ std::vector<PropertyEdit> inspector(const char *id, InspectorState &s, ArrayView
         if (options.clipboard && !isCollection(p.value) && ImGui::IsItemClicked(ImGuiMouseButton_Right))
             ImGui::OpenPopup("##propertyMenu");
         if (ImGui::BeginPopup("##propertyMenu")) {
-            if (ImGui::MenuItem(trLabel("Copy as JSON").c_str(), nullptr, false, !p.password && !p.mixed))
+            if (ImGui::MenuItem(trLabel("Copy as JSON").c_str(), nullptr, false,
+                                !p.password && !p.mixed && !propertyHoldsPassword(p.value)))
                 try {
                     ImGui::SetClipboardText(propertyToJson(p).c_str());
                 } catch (const std::exception &e) {
@@ -1041,14 +1122,19 @@ std::vector<PropertyEdit> inspector(const char *id, InspectorState &s, ArrayView
             }
             if (ImGui::IsKeyPressed(ImGuiKey_Escape) || !draft.expressionOpen) {
                 draft.expressionOpen = false;
+                draft.error.clear();
                 ImGui::CloseCurrentPopup();
             }
             if (!draft.error.empty())
                 textColoured(palette().error, "%s", tr(draft.error.c_str()).c_str());
             ImGui::EndPopup();
+        } else if (draft.expressionOpen) { // closed by a click outside
+            draft.expressionOpen = false;
+            draft.error.clear();
         }
         if (!draft.error.empty())
             textColoured(palette().error, tr("%s").c_str(), draft.error.c_str());
+        draft.rowHeight = draft.error.empty() ? endRow() - top : 0;
     }
     endProperties();
     if (!s.clipboardError.empty())
@@ -1056,7 +1142,7 @@ std::vector<PropertyEdit> inspector(const char *id, InspectorState &s, ArrayView
     if (!visible && options.filter && options.filter->active())
         textDim("%s", tr("No matching properties").c_str());
     for (auto it = s.drafts.begin(); it != s.drafts.end();)
-        if (!present.count(it->first))
+        if (it->second.seen != now)
             it = s.drafts.erase(it);
         else
             ++it;

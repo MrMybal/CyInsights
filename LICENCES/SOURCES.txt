@@ -7,13 +7,11 @@ Source, pinned file hashes and full MIT grant: ThirdParty/ImGuiOpenGL/.
 The APK retains these notices in assets/LICENCES. The installed device profiler
 is invoked through an explicit authorized developer bootstrap; no Meta binary
 or Unreal component is included in the APK.
-CyUI 1.2.0: modular Dear ImGui UI library, pinned source revision
-6ef01cfcdb197f3a89d64618ce5ef8818c704728 (native CyMCPSDK integration snapshot).
-Upstream: https://github.com/MrMybal/CyUI (currently private).
-Upstream MIT license: https://github.com/MrMybal/CyUI/blob/6ef01cfcdb197f3a89d64618ce5ef8818c704728/LICENSE
+CyUI 1.3.0: modular Dear ImGui UI library, pinned source revision
+5a6254d8a162e560662e85d24043883ef0c1f895 (native CyMCPSDK integration snapshot).
+Upstream: https://github.com/MrMybal/CyUI
+Upstream MIT license: https://github.com/MrMybal/CyUI/blob/5a6254d8a162e560662e85d24043883ef0c1f895/LICENSE
 Source: ThirdParty/CyUI; full MIT grant included locally: CyUI-MIT.txt.
-The upstream link requires repository access while CyUI is private. The included
-license and source snapshot do not require access to that repository.
 Uses the application's existing ImGui target; no second ImGui or system fonts bundled.
 See ../THIRD-PARTY-CyGPUInspector.md and ../Docs/Licensing.md for actual scope.
 Application/analysis: AGPL; owned Unreal integrations/Core/collector: MIT.

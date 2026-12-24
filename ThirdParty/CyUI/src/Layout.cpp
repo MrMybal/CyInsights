@@ -3,6 +3,7 @@
 #include "cyui/Filter.h"
 
 #include "cyui/Icons.h"
+#include "cyui/detail/Draw.h"
 
 #include <imgui_internal.h>
 
@@ -133,13 +134,14 @@ bool sidebarItem(const char* iconText, const char* label, const bool active, con
     ImGui::PushID(label);
     const auto clicked = ImGui::InvisibleButton("##item", ImVec2(width, height), ImGuiButtonFlags_EnableNav);
     const auto hovered = ImGui::IsItemHovered();
+    const auto item = GImGui->LastItemData;
     ImGui::PopID();
     auto* list = ImGui::GetWindowDrawList();
     const auto rounding = ImGui::GetStyle().FrameRounding + dp(2.0f);
     const ImVec2 max(origin.x + width, origin.y + height);
     if (active) {
         list->AddRectFilled(origin, max, ImGui::GetColorU32(alpha(p.accent, 0.16f)), rounding);
-        list->AddRect(origin, max, ImGui::GetColorU32(alpha(p.accent, 0.45f)), rounding, 0, hairline());
+        detail::strokeRect(list, origin, max, ImGui::GetColorU32(alpha(p.accent, 0.45f)), rounding, hairline());
     } else if (hovered) {
         list->AddRectFilled(origin, max, ImGui::GetColorU32(p.bg3), rounding);
     }
@@ -169,6 +171,7 @@ bool sidebarItem(const char* iconText, const char* label, const bool active, con
         clippedText(list, ImVec2(x, y), room, textColour, visible.c_str());
     }
     ImGui::Dummy(ImVec2(0.0f, dp(1.0f)));
+    GImGui->LastItemData = item;  // a tooltip after sidebarItem() is the entry's, not the gap's
     return clicked;
 }
 
@@ -220,6 +223,9 @@ bool beginModal(const char* title, bool* open, const float width)
 {
     if (open != nullptr && *open && !ImGui::IsPopupOpen(title))
         ImGui::OpenPopup(title);
+    // Lowering the flag closes the dialog (work finished, item gone), as ImGui's own p_open does.
+    // It is a copy, so the dialog has no title bar cross.
+    auto keep = open == nullptr || *open;
     const auto* viewport = ImGui::GetMainViewport();
     ImGui::SetNextWindowPos(viewport->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
     ImGui::SetNextWindowSize(ImVec2(dp(width), 0.0f), ImGuiCond_Always);
@@ -227,7 +233,7 @@ bool beginModal(const char* title, bool* open, const float width)
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, dp(metrics().roundingLarge + 4.0f));
     ImGui::PushStyleColor(ImGuiCol_PopupBg, palette().bg2);
     ImGui::PushStyleColor(ImGuiCol_Border, palette().lineStrong);
-    const auto shown = ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoSavedSettings);
+    const auto shown = ImGui::BeginPopupModal(title, &keep, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoSavedSettings);
     ImGui::PopStyleColor(2);
     ImGui::PopStyleVar(2);
     if (!shown) {
@@ -272,16 +278,27 @@ int modalButtons(const char* confirm, const char* cancel, const bool danger)
     // Closing a child popup cannot deliver its key to its parent later in this frame.
     const bool topModal = ImGui::GetTopMostPopupModal() == ImGui::GetCurrentWindow()->RootWindow;
     const bool cancelKey = cancel && topModal && ImGui::Shortcut(ImGuiKey_Escape);
-    const bool confirmKey = topModal && !ImGui::IsAnyItemActive() && ImGui::Shortcut(ImGuiKey_Enter);
+    // A shortcut takes the key from keyboard navigation: with the focus shown on a control (Cancel, a
+    // checkbox), leave Enter to that control. The field typed in last still lets Enter confirm.
+    const auto& g = *GImGui;
+    const bool focusShown = g.NavCursorVisible && g.NavId != 0 && g.NavId != g.InputTextState.ID && g.NavWindow != nullptr
+                            && g.NavWindow->RootWindow == ImGui::GetCurrentWindow()->RootWindow
+                            && (g.IO.ConfigFlags & (ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_NavEnableGamepad)) != 0;
+    const bool confirmKey = topModal && !focusShown && !ImGui::IsAnyItemActive()
+                            && (ImGui::Shortcut(ImGuiKey_Enter) || ImGui::Shortcut(ImGuiKey_KeypadEnter));
     auto result = 0;
     if (cancel != nullptr) {
         if (button(cancel, Variant::secondary, ImVec2(cancelWidth, 0.0f)) || cancelKey)
             result = 2;
         ImGui::SameLine();
     }
-    if (button(confirm, danger ? Variant::danger : Variant::primary, ImVec2(confirmWidth, 0.0f))
-        || confirmKey)
+    if ((button(confirm, danger ? Variant::danger : Variant::primary, ImVec2(confirmWidth, 0.0f)) || confirmKey) && result == 0)
         result = 1;
+    // Opened from the keyboard, the dialog starts on its confirm button (without scrolling to it).
+    auto* window = ImGui::GetCurrentWindow();
+    const auto scroll = window->ScrollTarget;
+    ImGui::SetItemDefaultFocus();
+    window->ScrollTarget = scroll;
     if (result != 0) {
         ImGui::CloseCurrentPopup();
         if (auto* open = static_cast<bool*>(ImGui::GetCurrentWindow()->RootWindow->StateStorage.GetVoidPtr(kModalOpenKey)))

@@ -332,7 +332,7 @@ Core, Platform, Http, MCP, AI and ChatUI are built; Local, examples, ChatApp and
 SDK test/demo executables are off. CyUI DocumentViews/Code are added to the
 existing explicit module set; Audio, Gallery, CEF and CodeEditor remain off.
 One host ImGui target is shared. CyUI revision is
-`6ef01cfcdb197f3a89d64618ce5ef8818c704728`. SDK sources are unmodified.
+`5a6254d8a162e560662e85d24043883ef0c1f895`. SDK sources are unmodified.
 The host retains its UTF-8 std::string path ABI; SDK sources compile with native
 char8_t. The JSON library uses its documented C++17 feature-profile override in
 both to keep matching inline definitions. This is a Windows integration; Linux

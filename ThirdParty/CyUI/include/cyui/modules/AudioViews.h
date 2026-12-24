@@ -257,6 +257,7 @@ struct ResponseState {
     ItemId active = 0;
     std::uint64_t revision = 0;
     bool dragging = false;
+    ImVec2 grab{}; // pointer offset from the dragged point
 };
 struct ResponseOptions {
     Range frequency{20, 20000}, gain{-24, 24}, phase{-180, 180};

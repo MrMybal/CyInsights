@@ -3,11 +3,85 @@
 #include <cstdio>
 
 namespace cyui {
+std::optional<double> snapTimelineTarget(double time, ArrayView<double> targets, double tolerance) {
+    if (!std::isfinite(time) || !std::isfinite(tolerance) || tolerance < 0) return {};
+    std::optional<double> nearest;
+    for (std::size_t index = 0; index < targets.count; ++index) {
+        const double distance = std::abs(targets[index] - time);
+        if (distance < tolerance || (!nearest && distance == tolerance)) {
+            nearest = targets[index];
+            tolerance = distance;
+        }
+    }
+    return nearest;
+}
+
+bool timelineNavigator(const char *id, TimelineNavigatorState &state, Range domain, Range &visible,
+                       ArrayView<TimelineInterval> intervals, ImVec2 size, std::optional<double> playhead) {
+    if (!domain.valid() || !std::isfinite(domain.span())) { state.dragging = false; return false; }
+    const auto before = visible;
+    if (size.y <= 0) size.y = dp(32);
+    CanvasState canvas;
+    CanvasOptions options;
+    options.grid = options.navigation = false;
+    options.claimWheel = true;
+    CanvasScope surface(id, canvas, size, options);
+    const auto &frame = surface.frame();
+    const auto bounds = frame.bounds;
+    const float width = bounds.size().x;
+    const auto &mouse = ImGui::GetIO().MousePos;
+    const auto x = [&](double time) {
+        return bounds.min.x + width * float(std::clamp((time - domain.min) / domain.span(), 0., 1.));
+    };
+    const auto time = domain.min + std::clamp(double((mouse.x - bounds.min.x) / width), 0., 1.) * domain.span();
+    const auto place = [&](double start, double span) {
+        span = std::min(domain.span(), span);
+        const auto lo = std::clamp(start, domain.min, std::max(domain.min, domain.max - span));
+        const Range next{lo, std::min(domain.max, lo + span)};
+        if (next.valid()) visible = next;
+    };
+    if (!visible.valid() || !std::isfinite(visible.span()) || visible.span() >= domain.span()) visible = domain;
+    else place(visible.min, visible.span());
+    if (frame.hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+        visible = domain;
+        state.dragging = false;
+    } else if (frame.hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+        state.grab = visible.contains(time) ? time - visible.min : visible.span() * .5;
+        state.dragging = true;
+    }
+    if (!ImGui::IsMouseDown(ImGuiMouseButton_Left) || ImGui::GetIO().AppFocusLost) state.dragging = false;
+    if (state.dragging) place(time - state.grab, visible.span());
+    if (frame.wheel) {
+        const auto zoomed = detail::zoomView(visible, time, std::exp(-frame.wheel * .15), domain.span());
+        place(zoomed.min, zoomed.span());
+    }
+    auto *draw = ImGui::GetWindowDrawList();
+    const auto &p = palette();
+    for (std::size_t n = 0; n < intervals.count; ++n) {
+        const auto &interval = intervals[n];
+        if (!interval.time.valid() || interval.time.max <= domain.min || interval.time.min >= domain.max) continue;
+        draw->AddRectFilled({x(interval.time.min), bounds.min.y + dp(6)},
+                            {std::max(x(interval.time.min) + dp(1), x(interval.time.max)), bounds.max.y - dp(6)},
+                            alpha(categorical(interval.colorIndex), .65f), dp(2));
+    }
+    const ImVec2 start{x(visible.min), bounds.min.y + dp(2)}, end{x(visible.max), bounds.max.y - dp(2)};
+    draw->AddRectFilled(start, end, p.selection, dp(3));
+    detail::strokeRect(draw, start, end, p.accent, dp(3), dp(1));
+    if (playhead && std::isfinite(*playhead) && domain.contains(*playhead))
+        draw->AddLine({x(*playhead), bounds.min.y}, {x(*playhead), bounds.max.y}, p.warning, dp(1));
+    if (frame.hovered || state.dragging) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+    return before.min != visible.min || before.max != visible.max;
+}
+
 TimelineResult timeline(const char *id, TimelineState &s, const std::vector<TimelineLane> &lanes,
                         const std::vector<TimelineClip> &clips, ArrayView<TimelineMarker> markers,
                         ImVec2 size, const TimelineOptions &o) {
     TimelineResult result;
     ScopedID viewScope(id);
+    if (o.overview && o.overview->valid() && std::isfinite(o.overview->span())) {
+        timelineNavigator("##overview", s.navigator, *o.overview, s.view, o.intervals, {size.x, dp(32)}, o.playhead);
+        if (size.y > 0) size.y = std::max(dp(30), size.y - dp(32) - ImGui::GetStyle().ItemSpacing.y);
+    } else s.navigator.dragging = false;
     CanvasState canvas;
     CanvasOptions options;
     options.grid = options.navigation = false;
@@ -17,8 +91,13 @@ TimelineResult timeline(const char *id, TimelineState &s, const std::vector<Time
     const auto r = f.bounds;
     auto *d = ImGui::GetWindowDrawList();
     auto &io = ImGui::GetIO();
+    const bool lost = detail::pointerLost(), dragged = detail::pointerDragged();
+    const bool clickOnly = !dragged && !ImGui::IsMouseDown(0); // released where it went down
+    if (lost && s.mode < 0)
+        s.mode = 0;
     if ((s.markerMoving || s.laneMoving) &&
-        (s.revision != o.revision || o.readOnly || ImGui::IsKeyPressed(ImGuiKey_Escape))) {
+        (s.revision != o.revision || lost || (s.markerMoving && clickOnly) || o.readOnly ||
+         ImGui::IsKeyPressed(ImGuiKey_Escape))) {
         if (s.markerMoving)
             result.markers.phase = EditPhase::cancel;
         s.markerMoving = s.laneMoving = false;
@@ -27,18 +106,25 @@ TimelineResult timeline(const char *id, TimelineState &s, const std::vector<Time
         markers = s.markerPreview;
     if (!s.view.valid())
         s.view = {0, 10};
-    const float head = std::min(dp(150), r.size().x * .3f), ruler = ImGui::GetFrameHeight();
+    const float head = std::min(dp(150), r.size().x * .3f), ticksHeight = ImGui::GetFrameHeight();
+    const float ruler = ticksHeight + (o.intervals.count ? dp(15) : 0);
     const float left = r.min.x + head, width = std::max(dp(1), r.max.x - left);
     auto x = [&](double t) { return left + float((t - s.view.min) / s.view.span()) * width; };
-    const double mouse = s.view.min + (io.MousePos.x - left) / width * s.view.span();
-    auto snap = [&](double t) { return io.KeyAlt ? t : o.snapTime ? o.snapTime(t) : snapValue(t, o.snap); };
+    const auto timeAtMouse = [&] { return s.view.min + (io.MousePos.x - left) / width * s.view.span(); };
+    auto snap = [&](double t) {
+        if (io.KeyAlt) return t;
+        if (const auto target = snapTimelineTarget(t, o.snapTargets, s.view.span() * dp(o.snapDistance) / width))
+            return *target;
+        return o.snapTime ? o.snapTime(t) : snapValue(t, o.snap);
+    };
     auto clear = [&] {
         s.mode = 0;
         s.active = 0;
         s.before.clear();
         s.preview.clear();
     };
-    if (s.mode > 0 && (s.revision != o.revision || o.readOnly || ImGui::IsKeyPressed(ImGuiKey_Escape))) {
+    if (s.mode > 0 && (s.revision != o.revision || lost || clickOnly || o.readOnly ||
+                       ImGui::IsKeyPressed(ImGuiKey_Escape))) {
         clear();
         result.clips.phase = EditPhase::cancel;
     }
@@ -48,7 +134,7 @@ TimelineResult timeline(const char *id, TimelineState &s, const std::vector<Time
         else if (io.KeyShift)
             s.view = detail::panView(s.view, -f.wheel * s.view.span() * .1);
         else
-            s.view = detail::zoomView(s.view, mouse, std::exp(-f.wheel * .15));
+            s.view = detail::zoomView(s.view, timeAtMouse(), std::exp(-f.wheel * .15));
     }
     if (f.hovered && ImGui::IsMouseClicked(2))
         s.panning = true;
@@ -56,6 +142,7 @@ TimelineResult timeline(const char *id, TimelineState &s, const std::vector<Time
         s.panning = false;
     if (s.panning)
         s.view = detail::panView(s.view, -io.MouseDelta.x / width * s.view.span());
+    const double mouse = timeAtMouse();
     struct Row {
         ItemId id;
         float top, bottom;
@@ -67,6 +154,10 @@ TimelineResult timeline(const char *id, TimelineState &s, const std::vector<Time
         rows.push_back({lane.id, y, y + height});
         y += height;
     }
+    const auto rowOf = [&](ItemId lane) {
+        return std::size_t(std::find_if(rows.begin(), rows.end(), [&](const Row &a) { return a.id == lane; }) -
+                           rows.begin());
+    };
     const double full = y - r.min.y - ruler + s.verticalScroll;
     s.verticalScroll = std::clamp(s.verticalScroll, 0., std::max(0., full - (r.size().y - ruler)));
     for (const auto &row : rows)
@@ -85,14 +176,24 @@ TimelineResult timeline(const char *id, TimelineState &s, const std::vector<Time
     detail::forEachTick(s.view.min, s.view.max, step, [&](double t) {
         const float px = x(t);
         d->AddLine({px, r.min.y}, {px, r.max.y}, palette().grid, dp(1));
-        char text[48];
-        std::snprintf(text, sizeof(text), "%.5g", t);
-        const auto label = o.formatTime ? o.formatTime(t) : std::string(text);
+        const auto label = o.formatTime ? o.formatTime(t) : detail::tickLabel(t, s.view, step, 5);
         d->AddText({px + dp(3), r.min.y + dp(3)}, palette().textDim, label.c_str());
     });
     const auto &shown = s.mode > 0 ? s.preview : clips;
     const TimelineClip *hit = nullptr;
     const TimelineMarker *hitMarker = nullptr;
+    const TimelineInterval *hitInterval = nullptr;
+    for (std::size_t n = 0; n < o.intervals.count; ++n) {
+        const auto &item = o.intervals[n];
+        if (!item.time.valid() || item.time.max <= s.view.min || item.time.min >= s.view.max) continue;
+        const float a = std::max(left, x(item.time.min));
+        const Rect band{{a, r.min.y + ticksHeight + dp(2)},
+                        {std::min(r.max.x, std::max(a + dp(2), x(item.time.max))), r.min.y + ruler - dp(2)}};
+        const bool hover = f.hovered && band.contains(io.MousePos);
+        d->AddRectFilled(band.min, band.max, alpha(categorical(item.colorIndex), hover ? .85f : .55f), dp(2));
+        if (hover && (!hitInterval || item.time.span() < hitInterval->time.span())) hitInterval = &item;
+    }
+    if (hitInterval && !hitInterval->label.empty()) ImGui::SetTooltip("%s", hitInterval->label.c_str());
     int edge = 1;
     const Row *hoveredLane = nullptr;
     for (const auto &row : rows)
@@ -107,17 +208,17 @@ TimelineResult timeline(const char *id, TimelineState &s, const std::vector<Time
         Rect rect{{x(c.start), it->top + dp(3)},
                   {std::max(x(c.start) + dp(2), x(c.start + c.duration)), it->bottom - dp(3)}};
         d->AddRectFilled(rect.min, rect.max, mix(palette().bg2, categorical(c.colorIndex), .45f), dp(3));
-        d->AddRect(rect.min, rect.max, selected(s.selected, c.id) ? palette().accent : palette().line, dp(3),
-                   0, dp(selected(s.selected, c.id) ? 2.f : 1.f));
+        detail::strokeRect(d, rect.min, rect.max, selected(s.selected, c.id) ? palette().accent : palette().line, dp(3), dp(selected(s.selected, c.id) ? 2.f : 1.f));
         clippedText(d, {std::max(left, rect.min.x) + dp(5), rect.min.y + dp(3)},
                     std::min(r.max.x, rect.max.x) - std::max(left, rect.min.x) - dp(10), palette().text,
                     c.label.c_str());
         if (o.drawClip)
             o.drawClip(c, rect);
-        if (rect.contains(io.MousePos)) {
+        if (io.MousePos.x >= left && io.MousePos.y >= r.min.y + ruler && rect.contains(io.MousePos)) {
             hit = &c;
-            edge = std::abs(io.MousePos.x - rect.min.x) < dp(7)   ? 2
-                   : std::abs(io.MousePos.x - rect.max.x) < dp(7) ? 3
+            const float grip = std::min(dp(7), rect.size().x * .25f); // short clips keep a middle to move them
+            edge = std::abs(io.MousePos.x - rect.min.x) < grip   ? 2
+                   : std::abs(io.MousePos.x - rect.max.x) < grip ? 3
                                                                   : 1;
         }
     }
@@ -135,10 +236,12 @@ TimelineResult timeline(const char *id, TimelineState &s, const std::vector<Time
             if (f.hovered && io.MousePos.y < r.min.y + ruler && std::abs(io.MousePos.x - px) < dp(7))
                 hitMarker = &markers[i];
         }
-    d->AddLine({x(o.playhead), r.min.y}, {x(o.playhead), r.max.y}, palette().accent, dp(2));
+    if (s.view.contains(o.playhead))
+        d->AddLine({x(o.playhead), r.min.y}, {x(o.playhead), r.max.y}, palette().accent, dp(2));
     if (f.hovered && ImGui::IsMouseClicked(0)) {
         s.focused = true;
-        if (!o.readOnly && hitMarker) {
+        if (hitInterval) result.interval = hitInterval->id;
+        else if (!o.readOnly && hitMarker) {
             s.markerMoving = true;
             s.markerId = hitMarker->id;
             s.grab = mouse;
@@ -181,7 +284,7 @@ TimelineResult timeline(const char *id, TimelineState &s, const std::vector<Time
     if (s.markerMoving) {
         s.markerPreview = s.markerBefore;
         for (auto &m : s.markerPreview)
-            if (m.id == s.markerId)
+            if (dragged && m.id == s.markerId)
                 m.time = snap(m.time + mouse - s.grab);
         if (result.markers.phase != EditPhase::begin)
             result.markers = {ImGui::IsMouseDown(0) ? EditPhase::update : EditPhase::commit, s.markerPreview};
@@ -189,8 +292,16 @@ TimelineResult timeline(const char *id, TimelineState &s, const std::vector<Time
             s.markerMoving = false;
     }
     if (s.laneMoving && !ImGui::IsMouseDown(0)) {
-        if (hoveredLane && hoveredLane->id != s.laneId)
-            result.lanes = {EditPhase::commit, reorderTimelineLane(lanes, s.laneId, hoveredLane->id)};
+        const bool below = !rows.empty() && io.MousePos.y >= rows.back().bottom;
+        const auto from = rowOf(s.laneId);
+        const auto target = hoveredLane ? std::size_t(hoveredLane - rows.data()) : below ? rows.size() - 1 : from;
+        if (from < rows.size() && target != from) {
+            const auto before = target + (from < target); // the lane lands where it was dropped
+            result.lanes = {EditPhase::commit,
+                            reorderTimelineLane(lanes, s.laneId,
+                                                before < rows.size() ? std::optional<ItemId>(rows[before].id)
+                                                                     : std::nullopt)};
+        }
         s.laneMoving = false;
     }
     auto applyOperation = [&](TimelineOperation operation) {
@@ -267,17 +378,34 @@ TimelineResult timeline(const char *id, TimelineState &s, const std::vector<Time
         if (ImGui::IsMouseDown(0)) {
             s.preview = s.before;
             // The grabbed clip snaps; the others follow by the same delta and keep their spacing.
-            double delta = mouse - s.grab;
-            for (const auto &c : s.before)
-                if (c.id == s.active)
-                    delta = s.mode == 3 ? snap(c.start + c.duration + delta) - (c.start + c.duration)
-                                        : snap(c.start + delta) - c.start;
+            double delta = dragged ? mouse - s.grab : 0;
+            if (dragged)
+                for (const auto &c : s.before)
+                    if (c.id == s.active)
+                        delta = s.mode == 3 ? snap(c.start + c.duration + delta) - (c.start + c.duration)
+                                            : snap(c.start + delta) - c.start;
+            // Every moved clip changes lane by the grabbed one's offset, as far as all of them fit.
+            std::ptrdiff_t shift = 0;
+            if (dragged && s.mode == 1 && hoveredLane) {
+                const auto count = std::ptrdiff_t(rows.size());
+                std::ptrdiff_t lowest = count, highest = -1;
+                for (const auto &c : s.before)
+                    if (!c.locked && selected(s.selected, c.id))
+                        if (const auto at = std::ptrdiff_t(rowOf(c.lane)); at < count) {
+                            lowest = std::min(lowest, at);
+                            highest = std::max(highest, at);
+                            if (c.id == s.active)
+                                shift = hoveredLane - rows.data() - at;
+                        }
+                if (highest >= 0)
+                    shift = std::clamp(shift, -lowest, count - 1 - highest);
+            }
             for (auto &c : s.preview)
                 if (!c.locked && ((s.mode == 1 && selected(s.selected, c.id)) || c.id == s.active)) {
                     if (s.mode == 1) {
                         c.start += delta;
-                        if (c.id == s.active && hoveredLane)
-                            c.lane = hoveredLane->id;
+                        if (const auto at = rowOf(c.lane); shift && at < rows.size())
+                            c.lane = rows[std::size_t(std::ptrdiff_t(at) + shift)].id;
                     } else if (s.mode == 2) {
                         const double end = c.start + c.duration;
                         c.start = std::min(end - o.minDuration, c.start + delta);

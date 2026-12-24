@@ -8,6 +8,7 @@ struct DiffRow {
     int oldLine = 0, newLine = 0;
     CodeLine code;
     std::size_t inlineStart = 0, inlineEnd = 0;
+    std::string source; // original text when it holds tabs (code.text shows them as spaces), else empty
 };
 struct DiffPair {
     int left = -1, right = -1;

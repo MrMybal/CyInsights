@@ -1,10 +1,87 @@
 #include "cyui/modules/Nodes.h"
 #include "ModuleInternal.h"
+#include <climits>
 #include <limits>
 #include <unordered_map>
 #include <unordered_set>
 
 namespace cyui {
+namespace {
+ImU32 changeColor(GraphChangeKind kind) {
+    if (kind == GraphChangeKind::added) return palette().success;
+    if (kind == GraphChangeKind::removed) return palette().error;
+    return palette().warning;
+}
+
+const char *changeLabel(GraphChangeKind kind) {
+    if (kind == GraphChangeKind::added) return "Added";
+    if (kind == GraphChangeKind::removed) return "Removed";
+    return "Modified";
+}
+
+float nodeHeight(const Node &node, const NodeOptions &options) {
+    const auto rows = std::max<std::size_t>({1, node.inputs.size(), node.outputs.size()});
+    return dp(options.header) + dp(options.row) * float(rows) + dp(8);
+}
+} // namespace
+
+std::optional<ItemId> nodeNavigator(const char *id, NodeNavigationState &state, NodeState &graph,
+                                    ArrayView<NodeNavigationItem> items, ImVec2 size) {
+    ScopedID scope(id);
+    filterBox("##nodes-filter", state.filter);
+    std::vector<std::size_t> matches;
+    bool hasSelection = false;
+    for (std::size_t n = 0; n < items.count; ++n) {
+        if (state.filter.matches(items[n].title, items[n].detail)) matches.push_back(n);
+        hasSelection |= state.selected == items[n].id;
+    }
+    if (!hasSelection) state.selected.reset();
+    std::optional<ItemId> action;
+    if (ImGui::BeginChild("##nodes", size, ImGuiChildFlags_Borders)) {
+        if (matches.empty()) textDim("%s", tr("No results").c_str());
+        ImGuiListClipper clip;
+        clip.Begin(int(std::min<std::size_t>(matches.size(), INT_MAX)));
+        while (clip.Step()) for (int index = clip.DisplayStart; index < clip.DisplayEnd; ++index) {
+            const auto &item = items[matches[std::size_t(index)]];
+            ItemScope key(item.id);
+            const auto caption = item.title + "###result";
+            if (ImGui::Selectable(caption.c_str(), state.selected == item.id)) state.selected = graph.reveal = action = item.id;
+            if (!item.detail.empty() && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", item.detail.c_str());
+        }
+    }
+    ImGui::EndChild();
+    return action;
+}
+
+std::optional<std::size_t> graphChanges(const char *id, NodeState &state, ArrayView<GraphChange> changes, ImVec2 size) {
+    ScopedID scope(id);
+    std::optional<std::size_t> action;
+    if (ImGui::BeginTable("##changes", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY, size)) {
+        ImGui::TableSetupColumn(trLabel("Change").c_str(), ImGuiTableColumnFlags_WidthFixed, dp(100));
+        ImGui::TableSetupColumn(trLabel("Name").c_str());
+        ImGui::TableHeadersRow();
+        ImGuiListClipper clip;
+        clip.Begin(int(std::min<std::size_t>(changes.count, INT_MAX)));
+        while (clip.Step()) for (int index = clip.DisplayStart; index < clip.DisplayEnd; ++index) {
+            const auto &change = changes[std::size_t(index)];
+            ItemScope key{std::size_t(index)};
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            textColoured(changeColor(change.kind), "%s", tr(changeLabel(change.kind)).c_str());
+            ImGui::TableNextColumn();
+            const auto caption = change.title + "###change";
+            if (ImGui::Selectable(caption.c_str(), !change.link && selected(state.selection, change.id),
+                                  ImGuiSelectableFlags_SpanAllColumns)) {
+                action = std::size_t(index);
+                if (!change.link && change.kind != GraphChangeKind::removed) state.reveal = change.id;
+            }
+            if (!change.detail.empty() && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", change.detail.c_str());
+        }
+        ImGui::EndTable();
+    }
+    return action;
+}
+
 std::vector<NodeMove> arrangeNodes(const std::vector<Node> &nodes, const std::vector<NodeLink> &links,
                                    Point gap) {
     std::unordered_map<ItemId, ItemId> owners;
@@ -63,8 +140,10 @@ NodeResult nodeEditor(const char *id, NodeState &s, const std::vector<Node> &nod
                       const std::vector<NodeLink> &links, ImVec2 size, const NodeOptions &o) {
     NodeResult result;
     ScopedID viewScope(id);
-    CanvasScope scope(id, s.canvas, size);
-    const auto f = scope.frame();
+    CanvasOptions canvasOptions;
+    canvasOptions.grid = false;
+    CanvasScope scope(id, s.canvas, size, canvasOptions);
+    auto f = scope.frame();
     auto *d = ImGui::GetWindowDrawList();
     auto &io = ImGui::GetIO();
     auto clearSelection = [&] {
@@ -73,6 +152,27 @@ NodeResult nodeEditor(const char *id, NodeState &s, const std::vector<Node> &nod
         s.selectedLinks.clear();
         s.selectedReroutes.clear();
     };
+    if (s.reveal && !s.dragging && !s.boxing && !s.wiring && !s.overlayMode && !s.canvas.panning) {
+        const auto requested = *s.reveal;
+        const auto node = std::find_if(nodes.begin(), nodes.end(), [requested](const Node &n) { return n.id == requested; });
+        if (node != nodes.end()) {
+            const auto room = f.bounds.size();
+            const double height = nodeHeight(*node, o);
+            s.canvas.view.origin = {node->position.x + (dp(o.width) - room.x / s.canvas.view.zoom) * .5,
+                                    node->position.y + (height - room.y / s.canvas.view.zoom) * .5};
+            f.mouse = s.canvas.view.world(io.MousePos, f.bounds.min);
+            clearSelection();
+            s.selection.push_back(requested);
+            result.revealed = requested;
+        }
+        s.reveal.reset();
+    }
+    drawCanvasGrid(f.bounds, s.canvas.view);
+    std::unordered_map<ItemId, const GraphChange *> nodeChanges, linkChanges;
+    for (std::size_t n = 0; n < o.changes.count; ++n) {
+        const auto &change = o.changes[n];
+        (change.link ? linkChanges : nodeChanges).emplace(change.id, &change);
+    }
     auto pick = [&](std::vector<ItemId> &values, ItemId key, bool additive) {
         if (!selected(values, key) || io.KeyCtrl) {
             if (!additive)
@@ -90,7 +190,12 @@ NodeResult nodeEditor(const char *id, NodeState &s, const std::vector<Node> &nod
     int clipboardAction = 0; // copy / paste / duplicate, shared by menus and keyboard
     bool pasteAtContext = false;
     bool contextHovered = false;
-    if (s.overlayMode && (s.revision != o.revision || o.readOnly || ImGui::IsKeyPressed(ImGuiKey_Escape))) {
+    const bool lost = detail::pointerLost(), dragged = detail::pointerDragged();
+    const bool clickOnly = !dragged && !ImGui::IsMouseDown(0); // released where it went down
+    if (lost)
+        s.boxing = false;
+    if (s.overlayMode && (s.revision != o.revision || lost || clickOnly || o.readOnly ||
+                          ImGui::IsKeyPressed(ImGuiKey_Escape))) {
         if (s.overlayMode == 3)
             result.reroutes.phase = EditPhase::cancel;
         else {
@@ -120,7 +225,7 @@ NodeResult nodeEditor(const char *id, NodeState &s, const std::vector<Node> &nod
         auto a = s.canvas.view.screen(g.position, f.bounds.min),
              b = s.canvas.view.screen({g.position.x + g.size.x, g.position.y + g.size.y}, f.bounds.min);
         d->AddRectFilled(a, b, alpha(categorical(g.colorIndex), .09f), dp(4));
-        d->AddRect(a, b, selected(s.selectedGroups, g.id) ? palette().accent : palette().lineStrong, dp(4), 0,
+        detail::strokeRect(d, a, b, selected(s.selectedGroups, g.id) ? palette().accent : palette().lineStrong, dp(4),
                    dp(1));
         clippedText(d, {a.x + dp(8), a.y + dp(4)}, b.x - a.x - dp(16), palette().textDim, g.label.c_str());
         const Rect title{a, {b.x, a.y + ImGui::GetFrameHeight()}}, corner{{b.x - dp(12), b.y - dp(12)}, b};
@@ -137,25 +242,27 @@ NodeResult nodeEditor(const char *id, NodeState &s, const std::vector<Node> &nod
         if (std::hypot(io.MousePos.x - p.x, io.MousePos.y - p.y) < dp(9))
             hitRoute = &routes[i];
     }
+    std::unordered_set<ItemId> existing;
     auto allocate = [&]() -> ItemId {
         if (!o.allocateId)
             return 0;
         auto fresh = o.allocateId();
-        bool used = !fresh;
-        for (const auto &n : nodes) {
-            used |= n.id == fresh;
-            for (const auto &p : n.inputs)
-                used |= p.id == fresh;
-            for (const auto &p : n.outputs)
-                used |= p.id == fresh;
+        if (existing.empty()) { // built once, on the frame's first allocation
+            for (const auto &n : nodes) {
+                existing.insert(n.id);
+                for (const auto &p : n.inputs)
+                    existing.insert(p.id);
+                for (const auto &p : n.outputs)
+                    existing.insert(p.id);
+            }
+            for (const auto &l : links)
+                existing.insert(l.id);
+            for (std::size_t i = 0; i < o.groups.count; ++i)
+                existing.insert(o.groups[i].id);
+            for (std::size_t i = 0; i < o.reroutes.count; ++i)
+                existing.insert(o.reroutes[i].id);
         }
-        for (const auto &l : links)
-            used |= l.id == fresh;
-        for (std::size_t i = 0; i < o.groups.count; ++i)
-            used |= o.groups[i].id == fresh;
-        for (std::size_t i = 0; i < o.reroutes.count; ++i)
-            used |= o.reroutes[i].id == fresh;
-        if (used) {
+        if (!fresh || existing.count(fresh)) {
             s.clipboardError = "Allocator returned an existing or zero ID";
             return 0;
         }
@@ -184,9 +291,11 @@ NodeResult nodeEditor(const char *id, NodeState &s, const std::vector<Node> &nod
         s.before.clear();
     };
     if ((s.dragging || s.wiring) &&
-        (s.revision != o.revision || o.readOnly || ImGui::IsKeyPressed(ImGuiKey_Escape))) {
+        (s.revision != o.revision || lost || (s.dragging && clickOnly) || o.readOnly ||
+         ImGui::IsKeyPressed(ImGuiKey_Escape))) {
+        if (s.dragging)
+            result.moved.phase = EditPhase::cancel;
         clear();
-        result.moved.phase = EditPhase::cancel;
     }
     if (s.dragging)
         for (const auto &p : s.preview)
@@ -199,8 +308,7 @@ NodeResult nodeEditor(const char *id, NodeState &s, const std::vector<Node> &nod
         const auto found = moved.find(n.id);
         const Point pos = found != moved.end() ? found->second : n.position;
         const auto a = s.canvas.view.screen(pos, f.bounds.min);
-        const float h =
-            header + row * std::max<std::size_t>(1, std::max(n.inputs.size(), n.outputs.size())) + dp(8) * z;
+        const float h = nodeHeight(n, o) * z;
         cards.push_back({&n, {a, {a.x + w, a.y + h}}});
         for (std::size_t i = 0; i < n.inputs.size(); ++i)
             pins.push_back({n.inputs[i].id, n.id, {a.x, a.y + header + row * (float(i) + .5f)}, false});
@@ -217,18 +325,28 @@ NodeResult nodeEditor(const char *id, NodeState &s, const std::vector<Node> &nod
         const float bend = std::max(dp(35) * z, std::abs(b.x - a.x) * .5f);
         d->AddBezierCubic(a, {a.x + bend, a.y}, {b.x - bend, b.y}, b, color, dp(2));
     };
+    // True if a line, or a point given twice, lies entirely on one side of the canvas.
+    auto outside = [&](ImVec2 a, ImVec2 b) {
+        const float m = dp(9);
+        return std::max(a.x, b.x) < f.bounds.min.x - m || std::min(a.x, b.x) > f.bounds.max.x + m ||
+               std::max(a.y, b.y) < f.bounds.min.y - m || std::min(a.y, b.y) > f.bounds.max.y + m;
+    };
     const NodeLink *hitLink = nullptr;
     float linkDistance = dp(7);
     for (const auto &l : links) {
         const auto *a = pinAt(l.from), *b = pinAt(l.to);
         if (!a || !b)
             continue;
+        const auto change = linkChanges.find(l.id);
+        const auto ink = change != linkChanges.end() ? changeColor(change->second->kind) : categorical(l.colorIndex);
         if (auto routed = routing.find(l.id); routed != routing.end()) {
             ImVec2 previous = a->p;
             auto segment = [&](ImVec2 end) {
-                d->AddLine(previous, end,
-                           selected(s.selectedLinks, l.id) ? palette().accent : categorical(l.colorIndex),
-                           dp(2));
+                if (outside(previous, end)) {
+                    previous = end;
+                    return;
+                }
+                d->AddLine(previous, end, selected(s.selectedLinks, l.id) ? palette().accent : ink, dp(2));
                 const auto dx = end.x - previous.x, dy = end.y - previous.y;
                 const auto k =
                     std::clamp(((io.MousePos.x - previous.x) * dx + (io.MousePos.y - previous.y) * dy) /
@@ -254,7 +372,7 @@ NodeResult nodeEditor(const char *id, NodeState &s, const std::vector<Node> &nod
         if (box.max.x < f.bounds.min.x || box.min.x > f.bounds.max.x || box.max.y < f.bounds.min.y ||
             box.min.y > f.bounds.max.y)
             continue;
-        wire(a->p, b->p, selected(s.selectedLinks, l.id) ? palette().accent : categorical(l.colorIndex));
+        wire(a->p, b->p, selected(s.selectedLinks, l.id) ? palette().accent : ink);
         if (!f.hovered || io.MousePos.x < box.min.x - linkDistance ||
             io.MousePos.x > box.max.x + linkDistance || io.MousePos.y < box.min.y - linkDistance ||
             io.MousePos.y > box.max.y + linkDistance)
@@ -280,6 +398,41 @@ NodeResult nodeEditor(const char *id, NodeState &s, const std::vector<Node> &nod
             previous = q;
         }
     }
+    // A link visits its reroutes in host order: insert a new one on the segment it was placed on.
+    auto addReroute = [&](ItemId fresh, ItemId link, Point at) {
+        const auto owner =
+            std::find_if(links.begin(), links.end(), [&](const NodeLink &l) { return l.id == link; });
+        const auto *a = owner != links.end() ? pinAt(owner->from) : nullptr;
+        const auto *b = owner != links.end() ? pinAt(owner->to) : nullptr;
+        std::size_t before = o.reroutes.count;
+        if (a && b) {
+            double closest = HUGE_VAL;
+            Point previous = s.canvas.view.world(a->p, f.bounds.min);
+            auto segment = [&](Point end, std::size_t index) {
+                const double dx = end.x - previous.x, dy = end.y - previous.y;
+                const double k = std::clamp(((at.x - previous.x) * dx + (at.y - previous.y) * dy) /
+                                                std::max(1e-9, dx * dx + dy * dy),
+                                            0., 1.);
+                const double distance = std::hypot(at.x - previous.x - k * dx, at.y - previous.y - k * dy);
+                if (distance < closest) {
+                    closest = distance;
+                    before = index;
+                }
+                previous = end;
+            };
+            for (std::size_t i = 0; i < o.reroutes.count; ++i)
+                if (o.reroutes[i].link == link)
+                    segment(o.reroutes[i].position, i);
+            segment(s.canvas.view.world(b->p, f.bounds.min), o.reroutes.count);
+        }
+        if (before == o.reroutes.count) {
+            result.created.reroutes.push_back({fresh, link, at});
+            return;
+        }
+        std::vector<NodeReroute> all(o.reroutes.data, o.reroutes.data + o.reroutes.count);
+        all.insert(all.begin() + std::ptrdiff_t(before), {fresh, link, at});
+        result.reroutes = {EditPhase::commit, std::move(all)};
+    };
     const Node *hitNode = nullptr;
     const Pin *hitPin = nullptr;
     for (const auto &c : cards) {
@@ -292,8 +445,15 @@ NodeResult nodeEditor(const char *id, NodeState &s, const std::vector<Node> &nod
         d->AddRectFilled(c.rect.min, {c.rect.max.x, c.rect.min.y + header},
                          mix(palette().bg2, categorical(c.n->colorIndex), .35f), dp(4) * z);
         const bool picked = chosen.count(c.n->id) != 0;
-        d->AddRect(c.rect.min, c.rect.max, picked ? palette().accent : palette().line, dp(4) * z, 0,
-                   dp(picked ? 2.f : 1.f));
+        const auto change = nodeChanges.find(c.n->id);
+        const auto outline = change == nodeChanges.end() ? palette().line : changeColor(change->second->kind);
+        detail::strokeRect(d, c.rect.min, c.rect.max, picked ? palette().accent : outline, dp(4) * z,
+                   dp(picked || change != nodeChanges.end() ? 2.f : 1.f));
+        if (change != nodeChanges.end()) {
+            d->AddCircleFilled({c.rect.max.x - dp(9) * z, c.rect.min.y + header * .5f}, dp(3) * z, outline);
+            if (f.hovered && c.rect.contains(io.MousePos) && !change->second->detail.empty())
+                ImGui::SetTooltip("%s", change->second->detail.c_str());
+        }
         clippedText(d, {c.rect.min.x + dp(8) * z, c.rect.min.y + dp(5) * z}, w - dp(16) * z, palette().text,
                     c.n->label.c_str());
         for (std::size_t i = 0; i < c.n->inputs.size(); ++i)
@@ -306,12 +466,16 @@ NodeResult nodeEditor(const char *id, NodeState &s, const std::vector<Node> &nod
             o.drawBody(*c.n, {{c.rect.min.x + dp(8) * z, c.rect.min.y + header}, c.rect.max});
     }
     for (const auto &p : pins) {
+        if (outside(p.p, p.p))
+            continue;
         d->AddCircleFilled(p.p, dp(4) * std::max(.6f, z), palette().info);
         if (std::hypot(p.p.x - io.MousePos.x, p.p.y - io.MousePos.y) < dp(9))
             hitPin = &p;
     }
     for (std::size_t i = 0; i < routes.count; ++i) {
         auto p = s.canvas.view.screen(routes[i].position, f.bounds.min);
+        if (outside(p, p))
+            continue;
         d->AddCircleFilled(p, dp(5),
                            selected(s.selectedReroutes, routes[i].id) ? palette().accent : palette().bg3);
         d->AddCircle(p, dp(5), palette().accent, 0, dp(1));
@@ -344,7 +508,7 @@ NodeResult nodeEditor(const char *id, NodeState &s, const std::vector<Node> &nod
         ImGui::IsMouseDoubleClicked(0)) {
         auto fresh = allocate();
         if (fresh)
-            result.created.reroutes.push_back({fresh, hitLink->id, f.mouse});
+            addReroute(fresh, hitLink->id, f.mouse);
     }
     if (ImGui::BeginPopup("##nodeMenu")) {
         contextHovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows |
@@ -370,7 +534,7 @@ NodeResult nodeEditor(const char *id, NodeState &s, const std::vector<Node> &nod
                                 !o.readOnly && bool(o.allocateId))) {
                 auto fresh = allocate();
                 if (fresh)
-                    result.created.reroutes.push_back({fresh, s.contextId, s.contextPosition});
+                    addReroute(fresh, s.contextId, s.contextPosition);
             }
             if (ImGui::MenuItem(trLabel("Remove link").c_str(), nullptr, false, !o.readOnly)) {
                 result.removeLink = s.contextId;
@@ -441,7 +605,16 @@ NodeResult nodeEditor(const char *id, NodeState &s, const std::vector<Node> &nod
         }
     }
     if (s.overlayMode) {
-        const Point delta{f.mouse.x - s.grab.x, f.mouse.y - s.grab.y};
+        const Point delta = dragged ? Point{f.mouse.x - s.grab.x, f.mouse.y - s.grab.y} : Point{};
+        const auto original = std::find_if(s.groupBefore.begin(), s.groupBefore.end(),
+                                           [&](const auto &g) { return g.id == s.overlay; });
+        // Groups nested in the moved one follow it, like its nodes and reroutes.
+        auto carried = [&](const NodeGroup &g) {
+            return s.overlayMode == 1 && o.moveGroupContents && original != s.groupBefore.end() &&
+                   g.position.x >= original->position.x && g.position.y >= original->position.y &&
+                   g.position.x + g.size.x <= original->position.x + original->size.x &&
+                   g.position.y + g.size.y <= original->position.y + original->size.y;
+        };
         if (s.overlayMode == 1 && o.moveGroupContents) {
             s.groupNodesPreview = s.groupNodesBefore;
             for (auto &node : s.groupNodesPreview) {
@@ -449,8 +622,6 @@ NodeResult nodeEditor(const char *id, NodeState &s, const std::vector<Node> &nod
                 node.position.y += delta.y;
             }
             s.groupRoutesPreview = s.groupRoutesBefore;
-            const auto original = std::find_if(s.groupBefore.begin(), s.groupBefore.end(),
-                                               [&](const auto &g) { return g.id == s.overlay; });
             if (original != s.groupBefore.end())
                 for (auto &route : s.groupRoutesPreview)
                     if (route.position.x >= original->position.x &&
@@ -479,7 +650,7 @@ NodeResult nodeEditor(const char *id, NodeState &s, const std::vector<Node> &nod
         } else {
             s.groupPreview = s.groupBefore;
             for (auto &g : s.groupPreview)
-                if (g.id == s.overlay) {
+                if (g.id == s.overlay || carried(g)) {
                     if (s.overlayMode == 1) {
                         g.position.x += delta.x;
                         g.position.y += delta.y;
@@ -530,14 +701,15 @@ NodeResult nodeEditor(const char *id, NodeState &s, const std::vector<Node> &nod
     if (s.dragging) {
         if (ImGui::IsMouseDown(0)) {
             s.preview = s.before;
-            for (auto &p : s.preview) {
-                p.position.x += f.mouse.x - s.grab.x;
-                p.position.y += f.mouse.y - s.grab.y;
-                if (!io.KeyAlt) {
-                    p.position.x = snapValue(p.position.x, o.snap);
-                    p.position.y = snapValue(p.position.y, o.snap);
+            if (dragged)
+                for (auto &p : s.preview) {
+                    p.position.x += f.mouse.x - s.grab.x;
+                    p.position.y += f.mouse.y - s.grab.y;
+                    if (!io.KeyAlt) {
+                        p.position.x = snapValue(p.position.x, o.snap);
+                        p.position.y = snapValue(p.position.y, o.snap);
+                    }
                 }
-            }
             if (result.moved.phase != EditPhase::begin && (io.MouseDelta.x || io.MouseDelta.y))
                 result.moved = {EditPhase::update, s.preview};
         } else {
@@ -568,7 +740,7 @@ NodeResult nodeEditor(const char *id, NodeState &s, const std::vector<Node> &nod
         Rect box{{std::min(a.x, io.MousePos.x), std::min(a.y, io.MousePos.y)},
                  {std::max(a.x, io.MousePos.x), std::max(a.y, io.MousePos.y)}};
         d->AddRectFilled(box.min, box.max, palette().selection);
-        d->AddRect(box.min, box.max, palette().accent, 0, 0, dp(1));
+        detail::strokeRect(d, box.min, box.max, palette().accent, 0, dp(1));
         if (!ImGui::IsMouseDown(0)) {
             for (const auto &c : cards)
                 if (box.contains(c.rect.min) && box.contains(c.rect.max) && !chosen.count(c.n->id))
@@ -619,7 +791,7 @@ NodeResult nodeEditor(const char *id, NodeState &s, const std::vector<Node> &nod
                 lo.x = std::min(lo.x, n.position.x);
                 lo.y = std::min(lo.y, n.position.y);
                 hi.x = std::max(hi.x, n.position.x + dp(o.width));
-                hi.y = std::max(hi.y, n.position.y + dp(o.header + o.row * 8));
+                hi.y = std::max(hi.y, n.position.y + nodeHeight(n, o));
             }
             s.canvas.view.fit(lo, hi, f.bounds.size(), dp(24));
         }
@@ -652,7 +824,11 @@ NodeResult nodeEditor(const char *id, NodeState &s, const std::vector<Node> &nod
                             include(g.position);
                         for (const auto &r : source.reroutes)
                             include(r.position);
-                        const auto at = pasteAtContext ? s.contextPosition : f.mouse;
+                        const ImVec2 middle{(f.bounds.min.x + f.bounds.max.x) * .5f,
+                                            (f.bounds.min.y + f.bounds.max.y) * .5f};
+                        const auto at = pasteAtContext ? s.contextPosition
+                                        : f.hovered    ? f.mouse
+                                                       : s.canvas.view.world(middle, f.bounds.min);
                         offset = {at.x - lo.x, at.y - lo.y};
                     }
                     if (cloneNodes(source, allocate, offset, result.created, s.clipboardError)) {

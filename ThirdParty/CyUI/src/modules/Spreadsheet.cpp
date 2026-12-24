@@ -1,9 +1,9 @@
 #include "cyui/modules/Spreadsheet.h"
 #include "ModuleInternal.h"
-#include <regex>
 #include <sstream>
 #include <iomanip>
 #include <charconv>
+#include <cstring>
 #include <set>
 
 namespace cyui {
@@ -18,7 +18,7 @@ SpreadsheetValue number(double n) {
     if (!std::isfinite(n))
         return error("#NUM!");
     SpreadsheetValue v;
-    v.number = n;
+    v.number = n == 0 ? 0 : n; // never a negative zero
     v.numeric = true;
     v.empty = false;
     return v;
@@ -43,8 +43,19 @@ bool numeric(const std::string &s, double &n) {
 }
 std::string upper(std::string s) {
     for (auto &c : s)
-        c = char(std::toupper(static_cast<unsigned char>(c)));
+        if (c >= 'a' && c <= 'z')
+            c = char(c - 'a' + 'A');
     return s;
+}
+bool digit(char c) {
+    return c >= '0' && c <= '9';
+}
+bool letter(char c) {
+    return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
+}
+// Characters of an unquoted function, sheet or cell name. Any UTF-8 letter may appear in a sheet name.
+bool word(char c) {
+    return letter(c) || digit(c) || c == '_' || c == '.' || c == '$' || static_cast<unsigned char>(c) >= 128;
 }
 std::string unquote(std::string s) {
     if (s.size() > 1 && s.front() == '\'' && s.back() == '\'') {
@@ -83,15 +94,18 @@ struct Formula {
     SpreadsheetValue scalar(const Values &v) {
         return v.size() == 1 ? v[0] : error("#VALUE!");
     }
-    double val(const SpreadsheetValue &v) {
+    // A number, or the error as a value: only a formula that uses the operand fails.
+    SpreadsheetValue numberOf(const Values &operand) {
+        auto v = scalar(operand);
         double n = 0;
-        if (v.numeric)
-            return v.number;
-        if (v.empty)
-            return 0;
-        if (numeric(v.text, n))
-            return n;
-        throw std::string("#VALUE!");
+        if (!v.error.empty() || v.numeric)
+            return v;
+        return v.text.empty() || numeric(v.text, n) ? number(n) : error("#VALUE!");
+    }
+    SpreadsheetValue string(std::string s) {
+        auto v = text(std::move(s));
+        v.empty = false; // unlike a blank cell, "" does not equal 0
+        return v;
     }
     Values expression(int level = 0);
     Values primary();
@@ -112,17 +126,24 @@ struct Formula {
             }
             return s;
         }
-        while (at < source.size() && (std::isalnum(static_cast<unsigned char>(source[at])) ||
-                                      source[at] == '_' || source[at] == '.' || source[at] == '$'))
+        while (at < source.size() && word(source[at]))
             s += source[at++];
         return s;
     }
 };
+// Thrown to evaluate a distant dependency first instead of recursing deeper.
+struct Deferred {
+    std::size_t sheet;
+    GridAddress address;
+};
 struct Evaluator {
+    static constexpr std::size_t operationLimit = 4000000, nestingLimit = 16;
     const Workbook &book;
     std::vector<std::vector<SpreadsheetValue>> values;
     std::vector<std::vector<unsigned char>> states;
-    std::size_t operations = 0, stack = 0;
+    std::size_t operations = 0, nesting = 0; // nesting counts operands across all open cells
+    std::vector<Deferred> waiting;
+    std::set<std::pair<std::size_t, std::size_t>> queued;
     explicit Evaluator(const Workbook &b) : book(b) {
         if (b.sheets.size() > 64)
             throw std::length_error("Workbook sheet limit");
@@ -135,31 +156,43 @@ struct Evaluator {
             states.emplace_back(values.back().size(), static_cast<unsigned char>(0));
         }
     }
-    SpreadsheetValue cell(std::size_t sheet, GridAddress address) {
-        if (++operations > 4000000)
-            return error("#LIMIT!");
+    const SpreadsheetValue &cell(std::size_t sheet, GridAddress address) {
+        static const SpreadsheetValue blank, missing = error("#REF!"), cycle = error("#CYCLE!");
+        ++operations;
         if (sheet >= book.sheets.size())
-            return error("#REF!");
+            return missing;
         const auto &m = book.sheets[sheet].grid;
         if (address.row >= m.rows() || address.column >= m.columns())
-            return {};
-        auto index = address.row * m.columns() + address.column;
-        if (states[sheet][index] == 2)
-            return values[sheet][index];
-        if (states[sheet][index] == 1)
-            return error("#CYCLE!");
-        if (stack > 64)
-            return error("#LIMIT!");
-        states[sheet][index] = 1;
-        ++stack;
-        SpreadsheetValue value;
+            return blank;
+        const auto index = address.row * m.columns() + address.column;
+        auto &state = states[sheet][index];
+        auto &value = values[sheet][index];
+        if (state == 2)
+            return value;
+        if (state == 1)
+            return cycle;
         const auto &input = m.cell(address.row, address.column);
         const auto &raw = input.text;
-        if (input.literal)
+        double n = 0;
+        if (raw.empty())
+            value = blank;
+        else if (input.literal)
             value = text(raw);
-        else if (raw.size() > 8192 && raw.front() == '=')
+        else if (raw.front() != '=')
+            value = numeric(raw, n) ? number(n) : text(raw[0] == '\'' ? raw.substr(1) : raw);
+        else if (raw.size() > 8192 || operations > operationLimit)
             value = error("#LIMIT!");
-        else if (!raw.empty() && raw.front() == '=') {
+        else if (nesting > nestingLimit)
+            throw Deferred{sheet, address};
+        else {
+            struct Running { // a deferred cell starts again later
+                unsigned char &state;
+                ~Running() {
+                    if (state == 1)
+                        state = 0;
+                }
+            } running{state};
+            state = 1;
             try {
                 Formula parser{*this, sheet, raw};
                 auto parsed = parser.expression();
@@ -168,25 +201,60 @@ struct Evaluator {
             } catch (const std::string &e) {
                 value = error(e.c_str());
             }
-        } else {
-            double n = 0;
-            value = numeric(raw, n) ? number(n) : text(!raw.empty() && raw[0] == '\'' ? raw.substr(1) : raw);
         }
-        --stack;
-        states[sheet][index] = 2;
-        return values[sheet][index] = value;
+        state = 2;
+        return value;
+    }
+    void evaluate(std::size_t sheet, GridAddress address) {
+        if (book.sheets[sheet].grid.cell(address.row, address.column).text.empty())
+            return;
+        queued.clear();
+        waiting.push_back({sheet, address});
+        while (!waiting.empty())
+            try {
+                cell(waiting.back().sheet, waiting.back().address);
+                waiting.pop_back();
+            } catch (const Deferred &next) {
+                const auto index =
+                    next.address.row * book.sheets[next.sheet].grid.columns() + next.address.column;
+                if (queued.insert({next.sheet, index}).second)
+                    waiting.push_back(next);
+                else { // needed again by what it is waiting for
+                    values[next.sheet][index] = error("#CYCLE!");
+                    states[next.sheet][index] = 2;
+                }
+            }
     }
 };
+// Rounds halves away from zero as a spreadsheet does: 1.005 is a half although its binary value is below it.
+double rounded(double value, int digits) {
+    if (!digits)
+        return std::round(value);
+    const double factor = std::pow(10., std::abs(digits));
+    double scaled = digits > 0 ? value * factor : value / factor;
+    if (!(std::abs(scaled) < 1e15)) // no digit left to round
+        return value;
+    if (std::abs(scaled) < 1e13) { // keep the 15 digits that are certain
+        char buffer[64];
+        const auto text =
+            std::to_chars(buffer, buffer + sizeof(buffer), scaled, std::chars_format::scientific, 14);
+        std::from_chars(buffer, text.ptr, scaled);
+    }
+    scaled = std::round(scaled);
+    return digits > 0 ? scaled / factor : scaled * factor;
+}
 Values Formula::primary() {
     ws();
     if (++depth > 64)
         throw std::string("#LIMIT!");
+    ++eval.nesting;
     struct Guard {
-        std::size_t &n;
+        std::size_t &own, &total;
         ~Guard() {
-            --n;
+            --own;
+            --total;
         }
-    } guard{depth};
+    } guard{depth, eval.nesting};
     if (take('(')) {
         auto result = expression();
         if (!take(')'))
@@ -194,12 +262,10 @@ Values Formula::primary() {
         return result;
     }
     if (take('+'))
-        return {number(val(scalar(primary())))};
+        return {numberOf(primary())};
     if (take('-')) {
-        auto v = scalar(primary());
-        if (!v.error.empty())
-            return {v};
-        return {number(-val(v))};
+        auto v = numberOf(primary());
+        return {v.error.empty() ? number(-v.number) : v};
     }
     if (at >= source.size())
         throw std::string("#VALUE!");
@@ -222,7 +288,7 @@ Values Formula::primary() {
         }
         if (!closed)
             throw std::string("#VALUE!");
-        return {text(s)};
+        return {string(std::move(s))};
     }
     if (std::isdigit(static_cast<unsigned char>(source[at])) || source[at] == '.') {
         double n = 0;
@@ -239,6 +305,8 @@ Values Formula::primary() {
     }
     if (source.compare(at, 5, "#REF!") == 0) {
         at += 5;
+        if (take(':')) // the other end of a range whose cells were removed
+            primary();
         return {error("#REF!")};
     }
     auto identifier = name();
@@ -257,10 +325,10 @@ Values Formula::primary() {
         if (function == "IF") {
             if (args.size() < 2 || args.size() > 3)
                 return {error("#VALUE!")};
-            auto test = scalar(args[0]);
+            auto test = numberOf(args[0]);
             if (!test.error.empty())
                 return {test};
-            return val(test) != 0 ? args[1] : args.size() == 3 ? args[2] : Values{number(0)};
+            return test.number != 0 ? args[1] : args.size() == 3 ? args[2] : Values{number(0)};
         }
         if (function != "SUM" && function != "AVERAGE" && function != "MIN" && function != "MAX" &&
             function != "COUNT" && function != "COUNTA" && function != "ABS" && function != "ROUND")
@@ -298,14 +366,17 @@ Values Formula::primary() {
             return {number(function == "MIN" ? *std::min_element(numbers.begin(), numbers.end())
                                              : *std::max_element(numbers.begin(), numbers.end()))};
         }
-        if (function == "ABS" && args.size() == 1)
-            return {number(std::abs(val(scalar(args[0]))))};
+        if (function == "ABS" && args.size() == 1) {
+            auto v = numberOf(args[0]);
+            return {v.error.empty() ? number(std::abs(v.number)) : v};
+        }
         if (function == "ROUND" && args.size() == 2) {
-            double digits = val(scalar(args[1]));
-            if (std::abs(digits) > 15)
+            const auto v = numberOf(args[0]), digits = numberOf(args[1]);
+            if (!v.error.empty() || !digits.error.empty())
+                return {v.error.empty() ? digits : v};
+            if (std::abs(digits.number) > 15)
                 return {error("#NUM!")};
-            double scale = std::pow(10, std::trunc(digits));
-            return {number(std::round(val(scalar(args[0])) * scale) / scale)};
+            return {number(rounded(v.number, int(digits.number)))};
         }
         return {error("#NAME?")};
     }
@@ -322,6 +393,11 @@ Values Formula::primary() {
     if (!gridParseAddress(identifier, a))
         return {error("#NAME?")};
     if (take(':')) {
+        ws();
+        if (source.compare(at, 5, "#REF!") == 0) {
+            at += 5;
+            return {error("#REF!")};
+        }
         auto last = name();
         if (take('!'))
             last = name();
@@ -334,13 +410,21 @@ Values Formula::primary() {
         Values out;
         for (std::size_t r = range.first.row; r <= range.last.row; ++r)
             for (std::size_t c = range.first.column; c <= range.last.column; ++c) {
-                if (out.size() >= 1000000)
-                    return {error("#LIMIT!")};
+                if (out.size() >= 1000000 || eval.operations > Evaluator::operationLimit)
+                    throw std::string("#LIMIT!");
                 out.push_back(eval.cell(target, {r, c}));
             }
         return out;
     }
     return {eval.cell(target, a)};
+}
+// Compares as Excel does: a blank cell equals 0 and "", numbers sort before text, ASCII case is ignored.
+int compare(const SpreadsheetValue &a, const SpreadsheetValue &b) {
+    if ((a.numeric || a.empty) && (b.numeric || b.empty))
+        return a.number < b.number ? -1 : a.number > b.number ? 1 : 0;
+    if (a.numeric || b.numeric)
+        return a.numeric ? -1 : 1;
+    return upper(a.text).compare(upper(b.text));
 }
 Values Formula::expression(int level) {
     if (++depth > 128)
@@ -351,162 +435,202 @@ Values Formula::expression(int level) {
             --n;
         }
     } guard{depth};
-    if (level == 5) {
-        auto result = primary();
-        while (take('%')) {
-            auto value = scalar(result);
-            if (!value.error.empty())
-                return {value};
-            result = {number(val(value) / 100)};
-        }
-        return result;
+    auto left = primary();
+    while (take('%')) {
+        auto v = numberOf(left);
+        left = {v.error.empty() ? number(v.number / 100) : v};
     }
-    auto left = expression(level + 1);
+    // Precedence climbing; every operator is left associative, including ^.
     while (true) {
         ws();
-        std::string op;
-        if (at < source.size()) {
-            char c = source[at];
-            if (level == 0 && (c == '=' || c == '<' || c == '>')) {
-                op += c;
-                if (at + 1 < source.size() && (source[at + 1] == '=' || (c == '<' && source[at + 1] == '>')))
-                    op += source[at + 1];
-            }
-            if (level == 1 && c == '&')
-                op = "&";
-            if (level == 2 && (c == '+' || c == '-'))
-                op = c;
-            if (level == 3 && (c == '*' || c == '/'))
-                op = c;
-            if (level == 4 && c == '^')
-                op = c;
-        }
-        if (op.empty())
+        const char c = at < source.size() ? source[at] : '\0';
+        const int precedence = c == '=' || c == '<' || c == '>' ? 0
+                               : c == '&'                       ? 1
+                               : c == '+' || c == '-'           ? 2
+                               : c == '*' || c == '/'           ? 3
+                               : c == '^'                       ? 4
+                                                                : -1;
+        if (precedence < level)
             break;
+        std::string op(1, c);
+        if (precedence == 0 && at + 1 < source.size() &&
+            (source[at + 1] == '=' || (c == '<' && source[at + 1] == '>')))
+            op += source[at + 1];
         at += op.size();
-        auto right = expression(level == 4 ? level : level + 1);
-        auto a = scalar(left), b = scalar(right);
-        if (!a.error.empty()) {
-            left = {a};
+        const auto right = expression(precedence + 1);
+        if (precedence > 1) {
+            const auto x = numberOf(left), y = numberOf(right);
+            left = {!x.error.empty()              ? x
+                    : !y.error.empty()            ? y
+                    : c == '+'                    ? number(x.number + y.number)
+                    : c == '-'                    ? number(x.number - y.number)
+                    : c == '*'                    ? number(x.number * y.number)
+                    : c == '/' && y.number == 0   ? error("#DIV/0!")
+                    : c == '/'                    ? number(x.number / y.number)
+                                                  : number(std::pow(x.number, y.number))};
             continue;
         }
-        if (!b.error.empty()) {
-            left = {b};
+        const auto a = scalar(left), b = scalar(right);
+        if (!a.error.empty() || !b.error.empty()) {
+            left = {a.error.empty() ? b : a};
             continue;
         }
-        if (op == "&")
-            left = {text(a.display() + b.display())};
-        else if (level == 0) {
-            int cmp;
-            if (a.numeric && b.numeric)
-                cmp = a.number < b.number ? -1 : a.number > b.number ? 1 : 0;
-            else
-                cmp = a.display().compare(b.display());
-            left = {number(op == "="    ? cmp == 0
-                           : op == "<>" ? cmp != 0
-                           : op == "<"  ? cmp < 0
-                           : op == ">"  ? cmp > 0
-                           : op == "<=" ? cmp <= 0
-                                        : cmp >= 0)};
-        } else {
-            double x = val(a), y = val(b);
-            left = {op == "+"   ? number(x + y)
-                    : op == "-" ? number(x - y)
-                    : op == "*" ? number(x * y)
-                    : op == "/" ? (y == 0 ? error("#DIV/0!") : number(x / y))
-                                : number(std::pow(x, y))};
+        if (precedence == 1) {
+            left = {string(a.display() + b.display())};
+            continue;
         }
+        const int order = compare(a, b);
+        left = {number(op == "="    ? order == 0
+                       : op == "<>" ? order != 0
+                       : op == "<"  ? order < 0
+                       : op == ">"  ? order > 0
+                       : op == "<=" ? order <= 0
+                                    : order >= 0)};
     }
     return left;
 }
-const std::regex
-    reference(R"((?:(?:'((?:[^']|'')+)'|([A-Za-z_][A-Za-z0-9_ ]*))!)?(\$?[A-Za-z]{1,3}\$?[1-9][0-9]{0,6}))");
-std::string qualifier(const std::cmatch &match) {
-    return match[1].matched ? "'" + match[1].str() + "'" : match[2].str();
+// An A1 reference in formula source, with its optional sheet name as written ('My sheet' or Data).
+struct Reference {
+    std::size_t begin = 0, end = 0;
+    std::string sheet, cell;
+};
+// End of the quoted text starting at `at`; a doubled quote inside it is one character.
+std::size_t quotedEnd(const std::string &source, std::size_t at) {
+    const char quote = source[at];
+    for (++at; at < source.size(); ++at)
+        if (source[at] == quote) {
+            if (at + 1 == source.size() || source[at + 1] != quote)
+                return at + 1;
+            ++at;
+        }
+    return source.size();
 }
+bool scanReference(const std::string &source, std::size_t at, Reference &out) {
+    const auto peek = [&](std::size_t i) { return i < source.size() ? source[i] : '\0'; };
+    out = {};
+    out.begin = at;
+    auto end = at;
+    if (peek(at) == '\'')
+        end = quotedEnd(source, at);
+    else if (!digit(peek(at)))
+        while (word(peek(end)) && peek(end) != '$')
+            ++end;
+    if (end > at && peek(end) == '!') {
+        out.sheet = source.substr(at, end - at);
+        at = end + 1;
+    }
+    end = at + (peek(at) == '$');
+    const auto column = end;
+    while (letter(peek(end)))
+        ++end;
+    if (end == column || end - column > 3)
+        return false;
+    end += peek(end) == '$';
+    const auto row = end;
+    while (digit(peek(end)))
+        ++end;
+    if (end == row || end - row > 7 || source[row] == '0' || word(peek(end)) || peek(end) == '(')
+        return false;
+    out.cell = source.substr(at, end - at);
+    out.end = end;
+    return true;
+}
+// Calls replace(reference, sheet, other) for every reference outside string literals. `sheet` is the
+// effective sheet name (the second end of a range belongs to the sheet of the first one), `other` the
+// cell at the other end of a range, or null.
 template <class Fn> std::string references(const std::string &source, Fn replace) {
     std::string out;
+    const auto copy = [&](std::size_t &at, std::size_t end) {
+        out.append(source, at, end - at);
+        at = end;
+    };
+    const auto blanks = [&](std::size_t at) {
+        while (at < source.size() && std::strchr(" \t\r\n", source[at]))
+            ++at;
+        return at;
+    };
+    Reference ref, last;
     std::size_t at = 0;
-    std::size_t rangeEnd = std::string::npos;
-    std::string scope;
-    bool string = false;
     while (at < source.size()) {
-        if (source[at] == '\"') {
-            out += source[at++];
-            if (string && at < source.size() && source[at] == '\"') {
-                out += source[at++];
-                continue;
-            }
-            string = !string;
-            continue;
-        }
-        if (!string && (source[at] == '[' || source[at] == ']'))
+        const char c = source[at];
+        if (c == '[' || c == ']')
             return source; // External workbook and structured references are preserved.
-        std::cmatch match;
-        if (!string &&
-            (at == 0 ||
-             (!std::isalnum(static_cast<unsigned char>(source[at - 1])) && source[at - 1] != '_')) &&
-            std::regex_search(source.c_str() + at, match, reference,
-                              std::regex_constants::match_continuous)) {
-            std::size_t end = at + match.length();
-            if (end == source.size() || (!std::isalnum(static_cast<unsigned char>(source[end])) &&
-                                         source[end] != '_' && source[end] != '(')) {
-                // An unqualified second endpoint belongs to the first endpoint's sheet.
-                if (at != rangeEnd || match[1].matched || match[2].matched)
-                    scope = qualifier(match);
-                out += replace(match, scope);
-                auto colon = source.find_first_not_of(" \t\r\n", end);
-                rangeEnd = colon != std::string::npos && source[colon] == ':'
-                               ? source.find_first_not_of(" \t\r\n", colon + 1)
-                               : std::string::npos;
-                at = end;
-                continue;
+        if (c == '\"')
+            copy(at, quotedEnd(source, at));
+        else if ((c == '\'' || word(c)) && (!at || source[at - 1] != '!') && scanReference(source, at, ref)) {
+            const auto colon = blanks(ref.end);
+            const bool range = colon < source.size() && source[colon] == ':' &&
+                               scanReference(source, blanks(colon + 1), last) &&
+                               (last.sheet.empty() || upper(last.sheet) == upper(ref.sheet));
+            out += replace(ref, ref.sheet, range ? &last.cell : nullptr);
+            at = ref.end;
+            if (range) {
+                copy(at, last.begin);
+                out += replace(last, ref.sheet, &ref.cell);
+                at = last.end;
             }
+        } else if (c == '\'')
+            copy(at, quotedEnd(source, at));
+        else {
+            auto end = at + 1;
+            while (word(c) && end < source.size() && word(source[end]))
+                ++end;
+            copy(at, end);
         }
-        out += source[at++];
     }
     return out;
 }
 template <class Fn> void rewriteFormulas(Workbook &book, Fn replace) {
     for (std::size_t sheet = 0; sheet < book.sheets.size(); ++sheet) {
         auto &m = book.sheets[sheet].grid;
-        auto cells = m.cells();
-        bool changed = false;
-        for (auto &cell : cells)
-            if (!cell.literal && !cell.text.empty() && cell.text[0] == '=') {
-                auto formula = references(cell.text, [&](const std::cmatch &match, const std::string &scope) {
-                    return replace(sheet, match, scope);
-                });
-                if (formula != cell.text) {
-                    cell.text = std::move(formula);
-                    changed = true;
-                }
+        std::vector<GridCell> cells;
+        for (std::size_t r = 0; r < m.rows(); ++r)
+            for (std::size_t c = 0; c < m.columns(); ++c) {
+                const auto &cell = m.cell(r, c);
+                if (cell.literal || cell.text.empty() || cell.text[0] != '=')
+                    continue;
+                auto formula = references(
+                    cell.text, [&](const Reference &ref, const std::string &scope, const std::string *other) {
+                        return replace(sheet, ref, scope, other);
+                    });
+                if (formula == cell.text)
+                    continue;
+                if (cells.empty())
+                    cells = m.cells();
+                cells[r * m.columns() + c].text = std::move(formula);
             }
-        if (changed)
+        if (!cells.empty())
             m.assign(m.rows(), m.columns(), cells);
     }
 }
+constexpr const char *plainName = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_";
+std::string withSheet(const Reference &ref, const std::string &cell) {
+    return ref.sheet.empty() ? cell : ref.sheet + '!' + cell;
+}
 void shiftReferences(Workbook &book, std::size_t target, int op, std::size_t at, std::size_t count) {
-    rewriteFormulas(book, [&](std::size_t sheet, const std::cmatch &match, const std::string &scope) {
+    const auto axis = [op](GridAddress &a) -> std::size_t & { return std::abs(op) == 1 ? a.row : a.column; };
+    const auto removed = [&](std::size_t index) { return op < 0 && index >= at && index - at < count; };
+    rewriteFormulas(book, [&](std::size_t sheet, const Reference &ref, const std::string &scope,
+                              const std::string *other) {
         const auto refSheet = scope.empty() ? sheet : sheetIndex(book, scope);
-        if (refSheet != target)
-            return match.str();
-        auto ref = match[3].str();
-        GridAddress addr;
-        if (!gridParseAddress(ref, addr))
-            return match.str();
-        auto &index = std::abs(op) == 1 ? addr.row : addr.column;
+        GridAddress addr, opposite;
+        if (refSheet != target || !gridParseAddress(ref.cell, addr))
+            return withSheet(ref, ref.cell);
+        auto &index = axis(addr);
         if (index < at)
-            return match.str();
-        if (op < 0 && index - at < count)
-            return std::string("#REF!");
-        index = op > 0 ? index + count : index - count;
+            return withSheet(ref, ref.cell);
+        if (removed(index)) {
+            // A range shrinks to the cells that remain; it is lost only when all of them are removed.
+            if (!other || !gridParseAddress(*other, opposite) || removed(axis(opposite)))
+                return std::string("#REF!");
+            index = index < axis(opposite) ? at : at - 1;
+        } else
+            index = op > 0 ? index + count : index - count;
         if (addr.row >= 1048576 || addr.column >= 16384)
             return std::string("#REF!");
-        const bool ac = ref.front() == '$', ar = ref.find('$', 1) != std::string::npos;
-        auto changed = (ac ? "$" : "") + gridColumnName(addr.column) + (ar ? "$" : "") +
-                       std::to_string(addr.row + 1);
-        return match.str().substr(0, match.length() - ref.size()) + changed;
+        const bool ac = ref.cell.front() == '$', ar = ref.cell.find('$', 1) != std::string::npos;
+        return withSheet(ref, (ac ? "$" : "") + gridColumnName(addr.column) + (ar ? "$" : "") +
+                                  std::to_string(addr.row + 1));
     });
 }
 void remember(SpreadsheetState &s, Workbook before) {
@@ -518,7 +642,7 @@ void remember(SpreadsheetState &s, Workbook before) {
     for (auto i = s.undo.rbegin(); i != s.undo.rend(); ++i) {
         for (const auto &sheet : i->sheets)
             cells += sheet.grid.rows() * sheet.grid.columns();
-        if (cells > 500000) {
+        if (cells > 500000 && i != s.undo.rbegin()) { // the last step stays available at any size
             s.undo.erase(s.undo.begin(), i.base());
             break;
         }
@@ -544,8 +668,8 @@ std::vector<std::vector<SpreadsheetValue>> evaluateWorkbook(const Workbook &b) {
     for (std::size_t s = 0; s < b.sheets.size(); ++s)
         for (std::size_t r = 0; r < b.sheets[s].grid.rows(); ++r)
             for (std::size_t c = 0; c < b.sheets[s].grid.columns(); ++c)
-                eval.cell(s, {r, c});
-    return eval.values;
+                eval.evaluate(s, {r, c});
+    return std::move(eval.values);
 }
 bool spreadsheetStructure(Workbook &b, std::size_t sheet, int op, std::size_t at, std::size_t count) {
     if (sheet >= b.sheets.size() || !count || op < -2 || op > 2 || op == 0)
@@ -579,10 +703,8 @@ bool spreadsheetRenameSheet(Workbook &book, std::size_t sheet, const std::string
             escaped += c;
     }
     escaped += "'!";
-    rewriteFormulas(next, [&](std::size_t, const std::cmatch &m, const std::string &scope) {
-        if ((m[1].matched || m[2].matched) && upper(unquote(scope)) == old)
-            return escaped + m[3].str();
-        return m.str();
+    rewriteFormulas(next, [&](std::size_t, const Reference &ref, const std::string &, const std::string *) {
+        return upper(unquote(ref.sheet)) == old ? escaped + ref.cell : withSheet(ref, ref.cell);
     });
     next.sheets[sheet].name = name;
     book = std::move(next);
@@ -607,19 +729,21 @@ std::string spreadsheetFormulaFromODF(const std::string &s) {
             auto ref = input.substr(i + 1, end - i - 1);
             std::string cleaned;
             bool quoted = false;
-            for (std::size_t p = 0; p < ref.size(); ++p) {
-                char ch = ref[p];
+            std::size_t part = 0; // start of the current end of the range
+            for (char ch : ref) {
                 if (ch == '\'')
                     quoted = !quoted;
                 if (ch == '.' && !quoted) {
-                    if (p == 0 || ref[p - 1] == ':')
+                    if (cleaned.size() == part)
                         continue;
-                    cleaned += '!';
-                } else
-                    cleaned += ch;
+                    if (cleaned[part] == '$')
+                        cleaned.erase(part, 1);
+                    ch = '!';
+                }
+                cleaned += ch;
+                if (ch == ':' && !quoted)
+                    part = cleaned.size();
             }
-            if (!cleaned.empty() && cleaned.front() == '$' && cleaned.find('!') != std::string::npos)
-                cleaned.erase(0, 1);
             out += cleaned;
             i = end;
         } else
@@ -630,10 +754,13 @@ std::string spreadsheetFormulaFromODF(const std::string &s) {
 std::string spreadsheetFormulaToODF(const std::string &s) {
     if (s.empty() || s[0] != '=')
         return s;
-    auto converted = references(s.substr(1), [](const std::cmatch &m, const std::string &) {
-        auto name = qualifier(m);
-        return "[" + (name.empty() ? "." : name + ".") + m[3].str() + "]";
-    });
+    auto converted =
+        references(s.substr(1), [](const Reference &ref, const std::string &, const std::string *) {
+            auto name = ref.sheet;
+            if (!name.empty() && name[0] != '\'' && name.find_first_not_of(plainName) != std::string::npos)
+                name = "'" + name + "'";
+            return "[" + name + "." + ref.cell + "]";
+        });
     std::size_t at = 0;
     while ((at = converted.find("]:[", at)) != std::string::npos)
         converted.replace(at, 3, ":");
@@ -649,18 +776,18 @@ std::string spreadsheetFormulaToODF(const std::string &s) {
 std::string spreadsheetTranslateFormula(const std::string &formula, std::int64_t rows, std::int64_t columns) {
     if (formula.empty() || formula[0] != '=')
         return formula;
-    return references(formula, [&](const std::cmatch &match, const std::string &) {
-        auto ref = match[3].str();
+    return references(formula, [&](const Reference &ref, const std::string &, const std::string *) {
         GridAddress a;
-        if (!gridParseAddress(ref, a))
-            return match.str();
-        const bool absoluteColumn = ref.front() == '$', absoluteRow = ref.find('$', 1) != std::string::npos;
+        if (!gridParseAddress(ref.cell, a))
+            return withSheet(ref, ref.cell);
+        const bool absoluteColumn = ref.cell.front() == '$',
+                   absoluteRow = ref.cell.find('$', 1) != std::string::npos;
         const auto row = std::int64_t(a.row) + (absoluteRow ? 0 : rows),
                    column = std::int64_t(a.column) + (absoluteColumn ? 0 : columns);
         if (row < 0 || column < 0 || row >= 1048576 || column >= 16384)
             return std::string("#REF!");
-        return match.str().substr(0, match.length() - ref.size()) + (absoluteColumn ? "$" : "") +
-               gridColumnName(std::size_t(column)) + (absoluteRow ? "$" : "") + std::to_string(row + 1);
+        return withSheet(ref, (absoluteColumn ? "$" : "") + gridColumnName(std::size_t(column)) +
+                                  (absoluteRow ? "$" : "") + std::to_string(row + 1));
     });
 }
 bool spreadsheetUndo(Workbook &b, SpreadsheetState &s) {
@@ -669,6 +796,7 @@ bool spreadsheetUndo(Workbook &b, SpreadsheetState &s) {
     s.redo.push_back(std::move(b));
     b = std::move(s.undo.back());
     s.undo.pop_back();
+    s.sheet = std::min(s.sheet, std::max<std::size_t>(b.sheets.size(), 1) - 1);
     s.grid.editing = false;
     s.formulaSheet = ~std::size_t(0);
     s.revisions.clear();
@@ -680,6 +808,7 @@ bool spreadsheetRedo(Workbook &b, SpreadsheetState &s) {
     s.undo.push_back(std::move(b));
     b = std::move(s.redo.back());
     s.redo.pop_back();
+    s.sheet = std::min(s.sheet, std::max<std::size_t>(b.sheets.size(), 1) - 1);
     s.grid.editing = false;
     s.formulaSheet = ~std::size_t(0);
     s.revisions.clear();
@@ -691,6 +820,7 @@ bool spreadsheet(const char *id, SpreadsheetState &s, Workbook &book, ImVec2 siz
     if (book.sheets.empty())
         book.sheets.push_back({});
     s.sheet = std::min(s.sheet, book.sheets.size() - 1);
+    const auto shownSheet = s.sheet;
     if (size.x <= 0)
         size.x = ImGui::GetContentRegionAvail().x;
     if (size.y <= 0)
@@ -768,6 +898,7 @@ bool spreadsheet(const char *id, SpreadsheetState &s, Workbook &book, ImVec2 siz
                         try {
                             if (spreadsheetRenameSheet(book, n, s.sheetName)) {
                                 changed = true;
+                                s.revisions.clear(); // formulas naming this sheet become valid
                                 ImGui::CloseCurrentPopup();
                             }
                         } catch (const std::exception &error) {
@@ -789,7 +920,10 @@ bool spreadsheet(const char *id, SpreadsheetState &s, Workbook &book, ImVec2 siz
     auto &model = book.sheets[s.sheet].grid;
     s.grid.current.row = std::min(s.grid.current.row, model.rows() - 1);
     s.grid.current.column = std::min(s.grid.current.column, model.columns() - 1);
-    if ((!s.formulaActive && !(s.formulaCell == s.grid.current)) || s.formulaSheet != s.sheet) {
+    if ((!s.formulaActive &&
+         (!(s.formulaCell == s.grid.current) || s.formulaRevision != model.revision())) ||
+        s.formulaSheet != s.sheet) {
+        s.formulaRevision = model.revision();
         s.formulaCell = s.grid.current;
         s.formulaSheet = s.sheet;
         s.formula = model.cell(s.formulaCell.row, s.formulaCell.column).text;
@@ -801,7 +935,9 @@ bool spreadsheet(const char *id, SpreadsheetState &s, Workbook &book, ImVec2 siz
     bool submit = detail::inputText("##formula", s.formula,
                                     ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_NoUndoRedo);
     s.formulaActive = ImGui::IsItemActive();
-    if (submit || ImGui::IsItemDeactivatedAfterEdit())
+    if ((submit || ImGui::IsItemDeactivatedAfterEdit()) &&
+        (s.formulaCell.row >= model.rows() || s.formulaCell.column >= model.columns() ||
+         model.cell(s.formulaCell.row, s.formulaCell.column).text != s.formula))
         action([&] { model.setText(s.formulaCell.row, s.formulaCell.column, s.formula); });
     ImGui::EndDisabled();
     std::vector<std::uint64_t> revisions;
@@ -821,10 +957,10 @@ bool spreadsheet(const char *id, SpreadsheetState &s, Workbook &book, ImVec2 siz
     gridOptions.toolbar = o.toolbar;
     gridOptions.history = false;
     gridOptions.clipboard = false;
-    if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && s.grid.hasSelection &&
-        !s.grid.editing && !s.formulaActive) {
+    const auto focused = ImGuiFocusedFlags_ChildWindows | ImGuiFocusedFlags_NoPopupHierarchy;
+    if (ImGui::IsWindowFocused(focused) && s.grid.hasSelection && !s.grid.editing && !s.formulaActive) {
         const auto &io = ImGui::GetIO();
-        if (io.KeyCtrl || io.KeySuper) {
+        if ((io.KeyCtrl || io.KeySuper) && !io.KeyAlt) { // AltGr is Ctrl+Alt
             if (ImGui::IsKeyPressed(ImGuiKey_C)) {
                 auto range = s.grid.selection();
                 s.copyOrigin = range.first;
@@ -839,7 +975,8 @@ bool spreadsheet(const char *id, SpreadsheetState &s, Workbook &book, ImVec2 siz
             }
             if (!o.readOnly && ImGui::IsKeyPressed(ImGuiKey_V)) {
                 const char *clipboard = ImGui::GetClipboardText();
-                if (clipboard)
+                // Empty when the clipboard holds no text, such as an image, or for a copied empty cell.
+                if (clipboard && (*clipboard || (s.copyRows && s.copiedText.empty())))
                     action([&] {
                         auto destination = s.grid.selection().first;
                         if (s.copyRows && s.copyColumns &&
@@ -880,6 +1017,8 @@ bool spreadsheet(const char *id, SpreadsheetState &s, Workbook &book, ImVec2 siz
                    : cell.text;
     };
     const auto edit = dataGrid("##data", s.grid, model, ImGui::GetContentRegionAvail(), gridOptions);
+    if (submit || s.sheet != shownSheet) // the keyboard goes back to the cells
+        ImGui::FocusWindow(ImGui::GetCurrentWindow()->DC.ChildWindows.back());
     if (edit.changed) {
         changed = true;
         if (edit.structure) {
@@ -893,9 +1032,9 @@ bool spreadsheet(const char *id, SpreadsheetState &s, Workbook &book, ImVec2 siz
         }
         s.formulaSheet = ~std::size_t(0);
     }
-    if (!o.readOnly && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !s.grid.editing) {
+    if (!o.readOnly && ImGui::IsWindowFocused(focused) && !s.grid.editing && !s.formulaActive) {
         const auto &io = ImGui::GetIO();
-        if (io.KeyCtrl || io.KeySuper) {
+        if ((io.KeyCtrl || io.KeySuper) && !io.KeyAlt) {
             if (ImGui::IsKeyPressed(ImGuiKey_Z))
                 changed |= io.KeyShift ? spreadsheetRedo(book, s) : spreadsheetUndo(book, s);
             if (ImGui::IsKeyPressed(ImGuiKey_Y))
@@ -914,7 +1053,6 @@ bool spreadsheet(const char *id, SpreadsheetState &s, Workbook &book, ImVec2 siz
         remember(s, std::move(*before));
         for (auto &sh : book.sheets)
             sh.grid.clearHistory();
-        s.revisions.clear();
     }
     ImGui::EndChild();
     return changed;
