@@ -4,7 +4,7 @@ title: Record a game
 description: Prepare the plugin, select sources and record only what you need.
 section: Guides
 order: 20
-revision: 320a279fb07d
+revision: 50c64d12f871
 previous: welcome
 next: unreal-plugin
 kind: guide
@@ -46,3 +46,9 @@ Goal: record a short gameplay sequence and open a finalized file for analysis. Y
 ```
 
 For detailed Quest hardware stages, complete [Unreal and Meta capture preparation](doc:quest-capture) before recording. Detailed profiling and images add overhead; compare final performance with a light capture.
+
+## When the game stops responding {#stalled-game}
+
+If the game pauses at a breakpoint or during loading, watch the byte count in **Session**. CyInsights continues to receive data while it waits for the game. Resume the game or wake the headset before starting another recording. During recording, 120 seconds without a reply or new data can end the session. A failed transfer leaves a partial trace.
+
+If the final Quest tile transfer fails, open the saved `.cycapture` and check **Session > Recorded sources**. The `quest.ovr.tiles` entry shows `unavailable` and the reason. You can still analyze the native trace.

@@ -5,7 +5,7 @@ description: Formats, onglets, fenêtres détachées et chargement.
 section: Guides
 order: 3
 parent: desktop
-sourceRevision: 13d64cb77123
+sourceRevision: 27675a5bc66d
 previous: install-desktop
 next: timeline
 kind: guide
@@ -20,7 +20,7 @@ Utiliser File > Open capture ou Ctrl+O. Plusieurs captures s'ouvrent dans des on
 - .pftrace : source Meta/Perfetto prise en charge, pas automatiquement une session Unreal complète.
 - .cyovr : snapshot de tuiles du compagnon, pas une session de timings complète à lui seul.
 
-La préparation travaille en arrière-plan. Utiliser progression/annulation plutôt que lancer en double. Les index persistants accélèrent les lectures suivantes mais le premier parcours prend du temps. Un fournisseur annulé/incomplet est indisponible, pas de coût nul. Fournisseurs natifs et compteurs ordinaires peuvent suivre des voies différentes.
+La préparation se fait en arrière-plan. Consultez la progression ou annulez l’analyse en cours avant d’en démarrer une autre. CyInsights crée un index temporaire sur disque à chaque ouverture d’une trace Unreal. Il supprime les exports intermédiaires dès que l’index est prêt et libère le cache à la fermeture de la capture. Après une interruption, le prochain démarrage nettoie les caches abandonnés et préserve ceux des sessions actives.
 
 Les originaux restent en lecture seule. Index, exports et conteneurs sont distincts. Les données .utrace entrantes sont finalisées avant l'analyse native ; des octets reçus ne prouvent pas une analyse des frames en direct.
 

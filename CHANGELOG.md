@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.2.2-alpha.13] - 2026-12-27
+<!-- cyinstaller: severity=optional -->
+
+- Keep receiving trace data during game stalls and save the native trace if Quest tile retrieval fails.
+- Release temporary capture caches on close and clean up interrupted sessions at the next launch.
+- Update CyUI to 1.3.0, recover from graphics device loss and isolate view errors.
+- Reject JSON nesting beyond 256 containers. Reject nonempty `meta_gpu.adb_path` values in `capture_start` and use the desktop ADB selection or automatic detection.
+- Update the English and French manual and both Quest APKs (Android version code 11).
+
 ## [0.2.2-alpha.12] - 2026-12-05
 <!-- cyinstaller: severity=optional -->
 

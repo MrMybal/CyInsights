@@ -4,7 +4,7 @@ title: Enregistrer un jeu
 description: Préparer le plugin, choisir les sources et enregistrer les données utiles.
 section: Guides
 order: 20
-sourceRevision: 320a279fb07d
+sourceRevision: 50c64d12f871
 previous: welcome
 next: unreal-plugin
 kind: guide
@@ -46,3 +46,9 @@ Objectif : enregistrer une courte séquence de jeu et ouvrir un fichier finalis�
 ```
 
 Pour les étapes matérielles détaillées du Quest, terminez la [préparation Unreal et Meta](doc:quest-capture) avant d’enregistrer. Le profilage détaillé et les images ajoutent un coût ; vérifiez les performances finales avec un profil léger.
+
+## Si le jeu ne répond plus {#stalled-game}
+
+Si le jeu se fige pendant un chargement ou sur un point d’arrêt, surveillez le nombre d’octets dans **Session**. CyInsights continue de recevoir les données en attendant la réponse du jeu. Relancez l’exécution ou réveillez le casque avant de démarrer une autre capture. Pendant l’enregistrement, 120 secondes sans réponse ni nouvelle donnée peuvent mettre fin à la session. En cas d’échec du transfert, la trace partielle est conservée.
+
+Si le transfert final des tuiles Quest échoue, ouvrez le fichier `.cycapture` enregistré et consultez **Session > Recorded sources**. L’entrée `quest.ovr.tiles` indique `unavailable` et précise la cause. Vous pouvez toujours analyser la trace native.

@@ -5,7 +5,7 @@ description: Formats, tabs, detached windows and background loading.
 section: Guides
 order: 3
 parent: desktop
-revision: 13d64cb77123
+revision: 27675a5bc66d
 previous: install-desktop
 next: timeline
 kind: guide
@@ -20,7 +20,7 @@ Use File > Open capture or Ctrl+O. Multiple recordings open in independent tabs.
 - .pftrace: supported Meta/Perfetto source, not automatically a complete Unreal session.
 - .cyovr: companion tile snapshot; not a full Unreal timing session by itself.
 
-Preparation runs in the background. Use progress/cancellation instead of launching duplicate analyses. Persistent disk indexes accelerate later reads, but a first scan still costs time. Cancelled/incomplete providers are unavailable, not zero cost. Native providers and ordinary counter loading can follow different read paths.
+Preparation runs in the background. Check progress or cancel the current analysis before starting another. CyInsights builds a temporary disk index each time you open an Unreal trace. It removes intermediate exports once the index is ready and frees the cache when you close the capture. After an interrupted session, the next launch cleans up abandoned caches while leaving active sessions alone.
 
 Original traces remain read-only. Indexes, exports and containers are separate files. Incoming .utrace data is finalized before native analysis; received byte counts alone are not live decoded frame analysis.
 

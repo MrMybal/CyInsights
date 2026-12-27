@@ -5,13 +5,15 @@ description: Outils locaux, clients externes, droits et preuves ciblées.
 section: Référence / API développeur
 order: 0
 parent: developer-api
-sourceRevision: ae5e219505bd
+sourceRevision: 0421b3b113d1
 previous: developer-api
 next: api-session
 kind: guide
 ---
 
 AI Inspector permet d’exécuter les outils d’analyse natifs et de consulter les constats. Ouvrez **Tools**, choisissez une opération, vérifiez ses paramètres, puis lancez-la. Préparer le formulaire n’exécute pas l’outil. Les outils natifs ne demandent ni modèle externe, ni Python, ni client MCP.
+
+**Mise à jour d’un script de capture Quest** — Retirez `meta_gpu.adb_path` des appels à [capture_start](doc:operation-capture-start-capture-start). Sélectionnez l’exécutable ADB dans CyInsights ou laissez l’application le détecter. Vous pouvez toujours préciser l’appareil cible et le paquet.
 
 ## Connexion externe {#external-connection}
 1. Ouvrez **AI Inspector > Connection** et activez le pont local MCP/SDK.
